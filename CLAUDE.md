@@ -16,7 +16,7 @@ Figma plugin that generates canvas documentation from local variables and text s
 
 - `src/main.ts` — plugin entry: show UI, load catalog, generate, notify, zoom to result
 - `src/data/` — collect local tokens, resolve values, tree/sort, infer float kinds
-- `src/generate/` — canvas layout, bind variables, templates, refresh existing root
+- `src/generate/` — canvas layout, bind variables, templates, place a new root
 - `src/generate/templates/` — `color`, `swatches`, `spacing`, `radius`, `fontsize`, `typography`, `other`, `meta`
 - `src/ui/` — panel HTML/CSS/TS
 - `src/shared/types.ts` — catalog, generate request, UI/plugin messages
@@ -46,9 +46,9 @@ No test script. After a build or watch rebuild, reload the plugin in Figma Deskt
 ## Architecture
 
 - Catalog is local only: local collections, local variables, local text styles. Skip remote library tokens.
-- Two output modes: `documentation` (full spec sheet) and `swatches` (160×156 scale cards with light/dark rows and placeholder descriptions). Each mode keeps its own selection, including collection modes.
+- Two output modes: `documentation` (full spec sheet) and `swatches` (128×128 scale cards with light/dark rows and placeholder descriptions). Each mode keeps its own selection, including collection modes. Alpha swatches sit on a 10% checker image fill.
 - Ambiguous floats (`inferredKind: 'ambiguous'`) need a visualization picker in the UI. `All` applies one choice to every selected unknown float.
-- Generate rebuilds one stamped root frame in place (`src/generate/refresh.ts`). New roots are placed to the right of existing page content.
+- Generate always creates a new stamped root section (`src/generate/refresh.ts`) and leaves earlier documentation in place. Repeating cards and rows are sibling `Item` frames inside that section so Figma can select matching layers. New roots are placed to the right of existing page content.
 - Success/failure uses `figma.notify()` (`error: true` on failure). After generate, `figma.viewport.scrollAndZoomIntoView()`.
 - Sort token labels with `compareLabels` in `src/data/hierarchy.ts`. Do not rely on `localeCompare({ numeric: true })` in the Figma sandbox.
 - Swatch families are detected from a node’s direct items, not all descendants.

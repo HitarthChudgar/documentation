@@ -18,6 +18,20 @@ export function leafName(name: string): string {
   return parts[parts.length - 1] ?? name
 }
 
+export function compareTokenValues(
+  left: { name: string; valuesByMode: Record<string, { number?: number }> },
+  right: { name: string; valuesByMode: Record<string, { number?: number }> },
+  modeId: string,
+): number {
+  const leftValue = left.valuesByMode[modeId]?.number
+  const rightValue = right.valuesByMode[modeId]?.number
+  if (leftValue === undefined && rightValue === undefined) return compareLabels(left.name, right.name)
+  if (leftValue === undefined) return 1
+  if (rightValue === undefined) return -1
+  if (leftValue !== rightValue) return leftValue - rightValue
+  return compareLabels(left.name, right.name)
+}
+
 export function compareLabels(left: string, right: string): number {
   const leftParts = left.match(/\d+|\D+/g) ?? [left]
   const rightParts = right.match(/\d+|\D+/g) ?? [right]

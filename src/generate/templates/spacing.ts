@@ -1,103 +1,82 @@
-import { formatAlias, formatPx, formatRem } from '../../data/format'
-import { COLORS, INNER_WIDTH } from '../constants'
+import { formatNumber } from '../../data/format'
+import { compareTokenValues } from '../../data/hierarchy'
+import { COLORS, FONTS, INNER_WIDTH } from '../constants'
 import { tryBind } from '../bind'
-import { createStack } from '../chrome'
-import { applyMode, createAutoFrame, createRect, createText, stretch } from '../primitives'
+import { applyMode, createAutoFrame, createRect, createText, lockWidthHugHeight } from '../primitives'
 import type { GenerateContext } from '../context'
 import { selectedModes } from '../context'
 import type { CollectionInfo, VariableInfo } from '../../shared/types'
 
-const MAX_BAR = 480
-const NAME_WIDTH = 220
-const REM_WIDTH = 72
-const PX_WIDTH = 64
+const TOKEN_WIDTH = 360
+const VALUE_WIDTH = 80
 const ROW_GAP = 8
 
-function barWidth(value: number | undefined, maxValue: number): number {
-  if (value === undefined || Number.isNaN(value)) return 2
-  const absolute = Math.abs(value)
-  if (maxValue <= MAX_BAR) return Math.max(2, absolute)
-  return Math.max(2, Math.round((absolute / maxValue) * MAX_BAR))
+async function createHeader(): Promise<FrameNode> {
+  const header = createAutoFrame('Header', 'HORIZONTAL')
+  header.itemSpacing = 16
+  header.paddingLeft = 16
+  header.paddingRight = 16
+  lockWidthHugHeight(header, INNER_WIDTH)
+  header.appendChild(await createText({ name: 'Label', characters: 'Token', size: 12, color: COLORS.faint, width: TOKEN_WIDTH }))
+  header.appendChild(await createText({ name: 'Label', characters: 'px', size: 12, color: COLORS.faint, width: VALUE_WIDTH }))
+  header.appendChild(await createText({ name: 'Label', characters: 'Example', size: 12, color: COLORS.faint }))
+  return header
 }
 
-export function spacingMax(variables: VariableInfo[], collectionInfo: CollectionInfo, context: GenerateContext): number {
-  const modes = selectedModes(context, collectionInfo)
-  let max = 0
-  for (const variable of variables) {
-    for (const mode of modes) {
-      const value = variable.valuesByMode[mode.id]?.number
-      if (value !== undefined) max = Math.max(max, Math.abs(value))
-    }
-  }
-  return max
-}
-
-export async function createSpacingRow(
+async function createSpacingRow(
   context: GenerateContext,
   info: VariableInfo,
-  collectionInfo: CollectionInfo,
-  maxValue: number,
+  modeId: string,
+  modeName: string,
+  showMode: boolean,
 ): Promise<FrameNode> {
   const variable = context.variables.get(info.id)
   const collection = context.collections.get(info.collectionId)
-  const modes = selectedModes(context, collectionInfo)
-  const row = createStack(info.name, INNER_WIDTH, 6)
+  const value = info.valuesByMode[modeId]?.number
+  const row = createAutoFrame('Row', 'HORIZONTAL')
+  row.itemSpacing = 16
+  row.counterAxisAlignItems = 'CENTER'
+  row.paddingTop = 14
+  row.paddingBottom = 14
+  row.paddingLeft = 16
+  row.paddingRight = 16
+  row.cornerRadius = 8
+  row.fills = [{ type: 'SOLID', color: { r: COLORS.row.r, g: COLORS.row.g, b: COLORS.row.b } }]
+  lockWidthHugHeight(row, INNER_WIDTH)
+  if (collection) applyMode(row, collection, modeId)
 
-  for (const mode of modes) {
-    const value = info.valuesByMode[mode.id]
-    const line = createAutoFrame(mode.name, 'HORIZONTAL')
-    line.itemSpacing = 16
-    line.counterAxisAlignItems = 'CENTER'
-    if (collection) applyMode(line, collection, mode.id)
+  row.appendChild(
+    await createText({
+      name: 'Token',
+      characters: showMode ? `${info.name}  ·  ${modeName}` : info.name,
+      font: FONTS.medium,
+      size: 13,
+      width: TOKEN_WIDTH,
+    }),
+  )
+  row.appendChild(
+    await createText({
+      name: 'Value',
+      characters: value === undefined ? '—' : formatNumber(value),
+      size: 13,
+      color: COLORS.muted,
+      width: VALUE_WIDTH,
+    }),
+  )
 
-    line.appendChild(
-      await createText({
-        characters: modes.length > 1 ? `${info.name}  ·  ${mode.name}` : info.name,
-        size: 12,
-        color: COLORS.muted,
-        width: NAME_WIDTH,
-      }),
-    )
-
-    const numeric = value?.number
-    line.appendChild(
-      await createText({
-        characters: numeric === undefined ? '—' : formatRem(numeric),
-        size: 12,
-        color: COLORS.ink,
-        width: REM_WIDTH,
-      }),
-    )
-    line.appendChild(
-      await createText({
-        characters: numeric === undefined ? '—' : formatPx(numeric),
-        size: 12,
-        color: COLORS.faint,
-        width: PX_WIDTH,
-      }),
-    )
-
-    const bar = createRect('Bar', barWidth(numeric, maxValue), 10, COLORS.accent)
-    bar.cornerRadius = 2
-    if (variable && numeric !== undefined && maxValue <= MAX_BAR && numeric > 0) {
-      tryBind(bar, 'width', variable)
+  const example = createAutoFrame('Example', 'HORIZONTAL')
+  example.counterAxisAlignItems = 'CENTER'
+  example.primaryAxisAlignItems = 'MIN'
+  if (value !== undefined && value > 0) {
+    const size = Math.max(1, Math.round(value))
+    const square = createRect('Shape', size, size, COLORS.space)
+    if (variable) {
+      tryBind(square, 'width', variable)
+      tryBind(square, 'height', variable)
     }
-    line.appendChild(bar)
-
-    if (value?.aliasName) {
-      line.appendChild(
-        await createText({
-          characters: formatAlias(value.aliasName),
-          size: 11,
-          color: COLORS.faint,
-        }),
-      )
-    }
-
-    row.appendChild(line)
-    stretch(line)
+    example.appendChild(square)
   }
-
+  row.appendChild(example)
   return row
 }
 
@@ -106,20 +85,18 @@ export async function createSpacingGroup(
   variables: VariableInfo[],
   collectionInfo: CollectionInfo,
 ): Promise<FrameNode> {
-  const stack = createStack('Spacing tokens', INNER_WIDTH, ROW_GAP)
+  const group = createAutoFrame('Spacing', 'VERTICAL')
+  group.itemSpacing = ROW_GAP
+  lockWidthHugHeight(group, INNER_WIDTH)
+  group.appendChild(await createHeader())
 
-  const sorted = [...variables].sort((left, right) => {
-    const leftValue = left.valuesByMode[collectionInfo.defaultModeId]?.number ?? 0
-    const rightValue = right.valuesByMode[collectionInfo.defaultModeId]?.number ?? 0
-    return leftValue - rightValue
-  })
-  const maxValue = spacingMax(sorted, collectionInfo, context)
-
+  const modes = selectedModes(context, collectionInfo)
+  const sortModeId = modes[0]?.id ?? collectionInfo.defaultModeId
+  const sorted = [...variables].sort((left, right) => compareTokenValues(left, right, sortModeId))
   for (const variable of sorted) {
-    const row = await createSpacingRow(context, variable, collectionInfo, maxValue)
-    stack.appendChild(row)
-    stretch(row)
+    for (const mode of modes) {
+      group.appendChild(await createSpacingRow(context, variable, mode.id, mode.name, modes.length > 1))
+    }
   }
-
-  return stack
+  return group
 }

@@ -173,17 +173,26 @@ function countLabelText(selected: number, total: number): string {
   return `${selected}/${total}`
 }
 
+function hexChannel(value: number): string {
+  return Math.round(Math.min(1, Math.max(0, value)) * 255)
+    .toString(16)
+    .padStart(2, '0')
+}
+
+function formatColorHex(color: { r: number; g: number; b: number; a: number }): string {
+  const hex = `#${hexChannel(color.r)}${hexChannel(color.g)}${hexChannel(color.b)}`
+  if (typeof color.a === 'number' && color.a < 1) return `${hex}${hexChannel(color.a)}`
+  return hex
+}
+
 function defaultModeValue(variable: VariableInfo): string {
-  const first = Object.values(variable.valuesByMode)[0]
-  if (!first) return ''
-  if (variable.resolvedType === 'FLOAT' && first.number !== undefined) return formatFloat(first.number)
-  if (variable.resolvedType === 'COLOR' && first.color) {
-    const hex = [first.color.r, first.color.g, first.color.b]
-      .map((channel) => Math.round(channel * 255).toString(16).padStart(2, '0'))
-      .join('')
-    return `#${hex}`
-  }
-  return first.display
+  const collection = catalog?.collections.find((entry) => entry.id === variable.collectionId)
+  const preferred = collection ? variable.valuesByMode[collection.defaultModeId] : undefined
+  const value = preferred ?? Object.values(variable.valuesByMode)[0]
+  if (!value) return ''
+  if (variable.resolvedType === 'FLOAT' && value.number !== undefined) return formatFloat(value.number)
+  if (variable.resolvedType === 'COLOR' && value.color) return formatColorHex(value.color)
+  return value.display
 }
 
 function bindLabelToggle(label: HTMLElement, input: HTMLInputElement): void {
@@ -282,7 +291,10 @@ function renderVariableTree(
     if (variable.resolvedType === 'COLOR') {
       const swatch = document.createElement('span')
       swatch.className = 'swatch'
-      const color = Object.values(variable.valuesByMode)[0]?.color
+      const collection = catalog?.collections.find((entry) => entry.id === variable.collectionId)
+      const color =
+        (collection ? variable.valuesByMode[collection.defaultModeId]?.color : undefined) ??
+        Object.values(variable.valuesByMode)[0]?.color
       if (color) {
         swatch.style.background = `rgba(${Math.round(color.r * 255)}, ${Math.round(color.g * 255)}, ${Math.round(color.b * 255)}, ${color.a})`
       }
@@ -473,14 +485,10 @@ function updateSelectionTitle(): void {
 function actionLabel(): string {
   const total = selectedCount()
   if (generating) {
-    if (catalog?.hasExistingDocs) return outputMode === 'swatches' ? 'Updating swatches…' : 'Updating documentation…'
     return outputMode === 'swatches' ? 'Generating swatches…' : 'Generating documentation…'
   }
   if (total === 0) return outputMode === 'swatches' ? 'Select colors' : 'Select tokens'
-  if (outputMode === 'swatches') {
-    return catalog?.hasExistingDocs ? `Update ${total} swatches` : `Generate ${total} swatches`
-  }
-  if (catalog?.hasExistingDocs) return `Update ${total} selected`
+  if (outputMode === 'swatches') return `Generate ${total} swatches`
   return `Generate ${total} selected`
 }
 

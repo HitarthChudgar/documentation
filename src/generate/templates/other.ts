@@ -21,21 +21,22 @@ export async function createOpacityRow(
   const variable = context.variables.get(info.id)
   const collection = context.collections.get(info.collectionId)
   const modes = selectedModes(context, collectionInfo)
-  const stack = createAutoFrame(info.name, 'VERTICAL')
+  const stack = createAutoFrame('Stack', 'VERTICAL')
   stack.itemSpacing = ITEM_GAP
 
   for (const mode of modes) {
     const value = info.valuesByMode[mode.id]
-    const row = createRow(`${info.name} ${mode.name}`, INNER_WIDTH)
+    const row = createRow('Row', INNER_WIDTH)
     if (collection) applyMode(row, collection, mode.id)
 
-    const chip = createRect('Opacity', 72, 28, COLORS.accent)
+    const chip = createRect('Example', 72, 28, COLORS.accent)
     chip.cornerRadius = 6
     chip.opacity = opacityAmount(value?.number)
     if (variable) tryBind(chip, 'opacity', variable)
     row.appendChild(chip)
     row.appendChild(
       await createText({
+        name: 'Value',
         characters: value?.display ?? 'Unresolved',
         font: FONTS.medium,
         size: 12,
@@ -44,6 +45,7 @@ export async function createOpacityRow(
       }),
     )
     const name = await createText({
+      name: 'Token',
       characters: modes.length > 1 ? `${info.name}  ·  ${mode.name}` : info.name,
       font: FONTS.medium,
       size: 12,
@@ -54,6 +56,7 @@ export async function createOpacityRow(
     if (value?.aliasName) {
       row.appendChild(
         await createText({
+          name: 'Alias',
           characters: formatAlias(value.aliasName),
           size: 12,
           color: COLORS.muted,
@@ -75,7 +78,7 @@ export async function createValueCard(
 ): Promise<FrameNode> {
   const collection = context.collections.get(info.collectionId)
   const variable = context.variables.get(info.id)
-  const card = createAutoFrame(info.name, 'VERTICAL')
+  const card = createAutoFrame('Card', 'VERTICAL')
   card.itemSpacing = 10
   card.paddingTop = 16
   card.paddingBottom = 16
@@ -87,6 +90,7 @@ export async function createValueCard(
   const modes = selectedModes(context, collectionInfo)
   card.appendChild(
     await createText({
+      name: 'Name',
       characters: info.name,
       font: FONTS.medium,
       size: 12,
@@ -96,13 +100,14 @@ export async function createValueCard(
 
   for (const mode of modes) {
     const value = info.valuesByMode[mode.id]
-    const block = createAutoFrame(mode.name, 'VERTICAL')
+    const block = createAutoFrame('Mode', 'VERTICAL')
     block.itemSpacing = 6
     if (collection) applyMode(block, collection, mode.id)
 
     if (modes.length > 1) {
       block.appendChild(
         await createText({
+          name: 'Label',
           characters: mode.name,
           font: FONTS.medium,
           size: 11,
@@ -121,6 +126,7 @@ export async function createValueCard(
       setFill(pill, value?.boolean ? COLORS.accent : COLORS.track)
       pill.appendChild(
         await createText({
+          name: 'Value',
           characters: value?.boolean ? 'True' : 'False',
           font: FONTS.medium,
           size: 12,
@@ -130,6 +136,7 @@ export async function createValueCard(
       block.appendChild(pill)
     } else if (kind === 'string' && value?.string) {
       const sample = await createText({
+        name: 'Specimen',
         characters: value.string,
         size: 16,
         width: 288,
@@ -145,10 +152,13 @@ export async function createValueCard(
           // Binding is best-effort; the resolved string remains visible.
         }
       }
+      sample.name = 'Specimen'
+      sample.autoRename = false
       block.appendChild(sample)
     } else {
       block.appendChild(
         await createText({
+          name: 'Value',
           characters: value?.number !== undefined ? formatNumber(value.number) : (value?.display ?? 'Unresolved'),
           font: FONTS.medium,
           size: kind === 'typography-number' || kind === 'number' ? 20 : 14,
@@ -159,6 +169,7 @@ export async function createValueCard(
     if (value?.aliasName) {
       block.appendChild(
         await createText({
+          name: 'Alias',
           characters: formatAlias(value.aliasName),
           size: 11,
           color: COLORS.faint,
@@ -169,6 +180,7 @@ export async function createValueCard(
     if (info.description && modes.length === 1) {
       block.appendChild(
         await createText({
+          name: 'Description',
           characters: info.description,
           size: 11,
           color: COLORS.faint,
@@ -190,15 +202,16 @@ export async function createFloatRow(
 ): Promise<FrameNode> {
   const collection = context.collections.get(info.collectionId)
   const modes = selectedModes(context, collectionInfo)
-  const stack = createAutoFrame(info.name, 'VERTICAL')
+  const stack = createAutoFrame('Stack', 'VERTICAL')
   stack.itemSpacing = 6
 
   for (const mode of modes) {
     const value = info.valuesByMode[mode.id]
-    const row = createRow(`${info.name} ${mode.name}`, INNER_WIDTH)
+    const row = createRow('Row', INNER_WIDTH)
     if (collection) applyMode(row, collection, mode.id)
 
     const name = await createText({
+      name: 'Token',
       characters: modes.length > 1 ? `${info.name}  ·  ${mode.name}` : info.name,
       font: FONTS.medium,
       size: 12,
@@ -209,6 +222,7 @@ export async function createFloatRow(
 
     row.appendChild(
       await createText({
+        name: 'Value',
         characters: value?.number !== undefined ? formatNumber(value.number) : (value?.display ?? 'Unresolved'),
         font: FONTS.medium,
         size: 13,
@@ -220,6 +234,7 @@ export async function createFloatRow(
     if (value?.aliasName) {
       row.appendChild(
         await createText({
+          name: 'Alias',
           characters: formatAlias(value.aliasName),
           size: 12,
           color: COLORS.muted,
@@ -239,7 +254,7 @@ export async function createFloatGroup(
   variables: VariableInfo[],
   collectionInfo: CollectionInfo,
 ): Promise<FrameNode> {
-  const group = createAutoFrame('Float tokens', 'VERTICAL')
+  const group = createAutoFrame('Floats', 'VERTICAL')
   group.itemSpacing = 8
   for (const variable of variables) {
     const row = await createFloatRow(context, variable, collectionInfo)
@@ -267,7 +282,7 @@ export async function createOpacityGroup(
   variables: VariableInfo[],
   collectionInfo: CollectionInfo,
 ): Promise<FrameNode> {
-  const group = createAutoFrame('Opacity tokens', 'VERTICAL')
+  const group = createAutoFrame('Opacity', 'VERTICAL')
   group.itemSpacing = ITEM_GAP
   for (const variable of variables) {
     group.appendChild(await createOpacityRow(context, variable, collectionInfo))

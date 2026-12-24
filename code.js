@@ -55,7 +55,6 @@
     return toRgb255(value).toString(16).padStart(2, "0").toUpperCase();
   }
   function formatHex(color) {
-    if (color.a <= 0) return "transparent";
     const hex = `#${toHexChannel(color.r)}${toHexChannel(color.g)}${toHexChannel(color.b)}`;
     if (color.a < 1) {
       return `${hex}${toHexChannel(color.a)}`;
@@ -141,7 +140,7 @@
       r: value.r,
       g: value.g,
       b: value.b,
-      a: "a" in value ? value.a : 1
+      a: "a" in value && typeof value.a === "number" ? value.a : 1
     };
   }
   function matchingModeId(collection, preferredName) {
@@ -321,7 +320,7 @@
       textDecoration: formatTextDecoration(style.textDecoration) ?? "None"
     };
   }
-  async function collectCatalog(hasExistingDocs) {
+  async function collectCatalog() {
     const collections = (await figma.variables.getLocalVariableCollectionsAsync()).filter(
       isLocalCollection
     );
@@ -356,8 +355,7 @@
       fileName: figma.root.name,
       collections: collectionInfos,
       variables: variableInfos,
-      textStyles: styles.map(collectTextStyle),
-      hasExistingDocs
+      textStyles: styles.map(collectTextStyle)
     };
   }
 
@@ -369,6 +367,15 @@
   function leafName(name) {
     const parts = splitName(name);
     return parts[parts.length - 1] ?? name;
+  }
+  function compareTokenValues(left, right, modeId) {
+    const leftValue = left.valuesByMode[modeId]?.number;
+    const rightValue = right.valuesByMode[modeId]?.number;
+    if (leftValue === void 0 && rightValue === void 0) return compareLabels(left.name, right.name);
+    if (leftValue === void 0) return 1;
+    if (rightValue === void 0) return -1;
+    if (leftValue !== rightValue) return leftValue - rightValue;
+    return compareLabels(left.name, right.name);
   }
   function compareLabels(left, right) {
     const leftParts = left.match(/\d+|\D+/g) ?? [left];
@@ -426,14 +433,12 @@
   // src/generate/constants.ts
   var PLUGIN_DATA_KEY = "ds-docs";
   var ROOT_MARKER = "root";
-  var ROOT_ID_KEY = "ds-docs-root-id";
   var CONTENT_WIDTH = 1200;
   var PAGE_PADDING = 56;
   var INNER_WIDTH = CONTENT_WIDTH - PAGE_PADDING * 2;
   var SECTION_GAP = 48;
   var GROUP_GAP = 24;
   var ITEM_GAP = 12;
-  var ROW_GAP = 12;
   var CARD_GAP = 16;
   var COLORS = {
     canvas: { r: 0.973, g: 0.976, b: 0.976, a: 1 },
@@ -445,7 +450,10 @@
     line: { r: 0.886, g: 0.898, b: 0.898, a: 1 },
     track: { r: 0.925, g: 0.933, b: 0.933, a: 1 },
     accent: { r: 0.184, g: 0.435, b: 0.451, a: 1 },
-    checker: { r: 0.91, g: 0.918, b: 0.918, a: 1 }
+    checker: { r: 0.91, g: 0.918, b: 0.918, a: 1 },
+    space: { r: 0.925, g: 0.176, b: 0.659, a: 1 },
+    radius: { r: 0.976, g: 0.62, b: 0.216, a: 1 },
+    grid: { r: 0.965, g: 0.91, b: 0.925, a: 1 }
   };
   var FONTS = {
     regular: { family: "Inter", style: "Regular" },
@@ -550,13 +558,14 @@
     if (options.lineHeight) {
       text.lineHeight = { unit: "PIXELS", value: options.lineHeight };
     }
-    if (options.name) text.name = options.name;
     if (options.width) {
       text.textAutoResize = "HEIGHT";
       text.resize(options.width, text.height);
     } else {
       text.textAutoResize = "WIDTH_AND_HEIGHT";
     }
+    text.name = options.name ?? "Text";
+    text.autoRename = false;
     return text;
   }
   function createRect(name, width, height, color) {
@@ -570,6 +579,79 @@
     node.setExplicitVariableModeForCollection(collection, modeId);
   }
 
+  // src/generate/layout.ts
+  function wrapItem(node) {
+    const item = createAutoFrame("Item", "VERTICAL");
+    item.appendChild(node);
+    return item;
+  }
+  var SectionLayout = class {
+    constructor(section, pad, contentWidth) {
+      this.section = section;
+      this.pad = pad;
+      this.contentWidth = contentWidth;
+      this.x = pad;
+      this.y = pad;
+      this.maxX = pad;
+      this.maxY = pad;
+    }
+    place(node, wrap = true) {
+      const placed = wrap ? wrapItem(node) : node;
+      this.section.appendChild(placed);
+      placed.x = this.x;
+      placed.y = this.y;
+      this.maxX = Math.max(this.maxX, placed.x + placed.width);
+      this.maxY = Math.max(this.maxY, placed.y + placed.height);
+      return placed;
+    }
+    placeAt(node, x, y, wrap = true) {
+      const placed = wrap ? wrapItem(node) : node;
+      this.section.appendChild(placed);
+      placed.x = x;
+      placed.y = y;
+      this.maxX = Math.max(this.maxX, placed.x + placed.width);
+      this.maxY = Math.max(this.maxY, placed.y + placed.height);
+      return placed;
+    }
+    nextRow(gap) {
+      this.y = this.maxY + gap;
+      this.x = this.pad;
+    }
+    placeStack(nodes, gap) {
+      for (const node of nodes) {
+        this.place(node);
+        this.nextRow(gap);
+      }
+    }
+    placeWrap(nodes, gapX, gapY) {
+      if (nodes.length === 0) return;
+      let rowHeight = 0;
+      const right = this.pad + this.contentWidth;
+      for (const node of nodes) {
+        const placed = wrapItem(node);
+        if (this.x > this.pad && this.x + placed.width > right) {
+          this.y += rowHeight + gapY;
+          this.x = this.pad;
+          rowHeight = 0;
+        }
+        this.section.appendChild(placed);
+        placed.x = this.x;
+        placed.y = this.y;
+        this.x += placed.width + gapX;
+        rowHeight = Math.max(rowHeight, placed.height);
+        this.maxX = Math.max(this.maxX, placed.x + placed.width);
+        this.maxY = Math.max(this.maxY, placed.y + placed.height);
+      }
+      this.nextRow(gapY);
+    }
+    finish() {
+      this.section.resize(Math.max(this.maxX + this.pad, this.pad * 2 + 1), Math.max(this.maxY + this.pad, this.pad * 2 + 1));
+    }
+  };
+  function takeChildren(frame) {
+    return [...frame.children];
+  }
+
   // src/generate/context.ts
   function visualizationFor(context, variableId, inferredKind) {
     return context.request.visualizations[variableId] ?? defaultVisualization(inferredKind);
@@ -581,6 +663,382 @@
     }
     const fallback = collection.modes.find((mode) => mode.id === collection.defaultModeId);
     return fallback ? [fallback] : collection.modes.slice(0, 1);
+  }
+
+  // src/generate/templates/color.ts
+  var CHIP_SWATCH = 20;
+  function colorOf(info, modeId) {
+    return info.valuesByMode[modeId]?.color ?? { r: 0.85, g: 0.85, b: 0.85, a: 1 };
+  }
+  function createDroplet() {
+    const icon = figma.createVector();
+    icon.name = "Icon";
+    icon.resize(12, 14);
+    icon.vectorPaths = [
+      {
+        windingRule: "NONZERO",
+        data: "M 6 0 C 6 0 0 7.1 0 9.3 C 0 12.5 2.7 14 6 14 C 9.3 14 12 12.5 12 9.3 C 12 7.1 6 0 6 0 Z"
+      }
+    ];
+    icon.fills = [{ type: "SOLID", color: { r: 0.72, g: 0.72, b: 0.72 } }];
+    icon.strokes = [];
+    return icon;
+  }
+  async function createModeSwatch(context, info, collectionInfo, modeId) {
+    const variable = context.variables.get(info.id);
+    const collection = context.collections.get(info.collectionId);
+    const color = colorOf(info, modeId);
+    const swatch = figma.createFrame();
+    swatch.name = "Swatch";
+    swatch.resize(CHIP_SWATCH, CHIP_SWATCH);
+    swatch.cornerRadius = 4;
+    swatch.clipsContent = true;
+    swatch.strokes = [{ type: "SOLID", color: { r: 0, g: 0, b: 0 }, opacity: 0.08 }];
+    swatch.strokeWeight = 1;
+    swatch.strokeAlign = "INSIDE";
+    setFill(swatch, color);
+    if (collection) applyMode(swatch, collection, modeId);
+    if (variable) bindFill(swatch, variable, color);
+    return swatch;
+  }
+  async function createColorChip(context, info, collectionInfo) {
+    const modes = selectedModes(context, collectionInfo);
+    const chip = createAutoFrame("Chip", "HORIZONTAL");
+    chip.itemSpacing = 8;
+    chip.counterAxisAlignItems = "CENTER";
+    chip.paddingTop = 8;
+    chip.paddingBottom = 8;
+    chip.paddingLeft = 10;
+    chip.paddingRight = 10;
+    chip.cornerRadius = 8;
+    chip.fills = [{ type: "SOLID", color: { r: COLORS.surface.r, g: COLORS.surface.g, b: COLORS.surface.b } }];
+    chip.strokes = [{ type: "SOLID", color: { r: COLORS.line.r, g: COLORS.line.g, b: COLORS.line.b } }];
+    chip.strokeWeight = 1;
+    chip.strokeAlign = "INSIDE";
+    chip.appendChild(createDroplet());
+    chip.appendChild(
+      await createText({
+        name: "Name",
+        characters: info.name,
+        size: 12,
+        color: COLORS.muted
+      })
+    );
+    const swatches = createAutoFrame("Swatches", "HORIZONTAL");
+    swatches.itemSpacing = 4;
+    swatches.counterAxisAlignItems = "CENTER";
+    for (const mode of modes) {
+      swatches.appendChild(await createModeSwatch(context, info, collectionInfo, mode.id));
+    }
+    chip.appendChild(swatches);
+    return chip;
+  }
+  async function createColorGroup(context, variables, collectionInfo) {
+    const group = createAutoFrame("Colors", "HORIZONTAL");
+    group.itemSpacing = 8;
+    group.layoutWrap = "WRAP";
+    group.counterAxisSpacing = 8;
+    lockWidthHugHeight(group, INNER_WIDTH);
+    const sorted = [...variables].sort((left, right) => compareLabels(left.name, right.name));
+    for (const variable of sorted) {
+      group.appendChild(await createColorChip(context, variable, collectionInfo));
+    }
+    return group;
+  }
+
+  // src/generate/templates/typography.ts
+  var COPY_WIDTH = 280;
+  var DESCRIPTION_PLACEHOLDER = "Add a description for this style.";
+  function lineHeightLabel(info) {
+    const match = info.lineHeight.match(/[\d.]+/);
+    return match ? match[0] : info.lineHeight;
+  }
+  function specimenLabel(info) {
+    return `${info.name} (${info.fontSize}/${lineHeightLabel(info)})`;
+  }
+  function specimenCopy(info) {
+    if (info.fontSize >= 32) return "Large display size for expressive moments and important announcements";
+    return specimenLabel(info);
+  }
+  async function createGrid(width, height) {
+    const grid = figma.createFrame();
+    grid.name = "Grid";
+    grid.resize(width, height);
+    grid.fills = [];
+    grid.clipsContent = true;
+    grid.layoutPositioning = "ABSOLUTE";
+    grid.x = 0;
+    grid.y = 0;
+    const step = 8;
+    for (let x = 0; x <= width; x += step) {
+      const line = figma.createRectangle();
+      line.name = "Grid line";
+      line.resize(1, height);
+      line.x = x;
+      line.y = 0;
+      line.fills = [{ type: "SOLID", color: { r: COLORS.grid.r, g: COLORS.grid.g, b: COLORS.grid.b } }];
+      grid.appendChild(line);
+    }
+    for (let y = 0; y <= height; y += step) {
+      const line = figma.createRectangle();
+      line.name = "Grid line";
+      line.resize(width, 1);
+      line.x = 0;
+      line.y = y;
+      line.fills = [{ type: "SOLID", color: { r: COLORS.grid.r, g: COLORS.grid.g, b: COLORS.grid.b } }];
+      grid.appendChild(line);
+    }
+    return grid;
+  }
+  async function createSpecimenCard(context, info, width) {
+    const style = context.styles.get(info.id);
+    const card = createAutoFrame("Card", "VERTICAL");
+    card.paddingTop = 20;
+    card.paddingBottom = 20;
+    card.paddingLeft = 20;
+    card.paddingRight = 20;
+    card.cornerRadius = 8;
+    card.fills = [{ type: "SOLID", color: { r: COLORS.surface.r, g: COLORS.surface.g, b: COLORS.surface.b } }];
+    card.strokes = [{ type: "SOLID", color: { r: COLORS.line.r, g: COLORS.line.g, b: COLORS.line.b } }];
+    card.strokeWeight = 1;
+    card.strokeAlign = "INSIDE";
+    lockWidthHugHeight(card, width);
+    const specimen = figma.createText();
+    const font = await loadFont({ family: info.fontFamily, style: info.fontStyle });
+    specimen.fontName = font;
+    specimen.characters = specimenCopy(info);
+    specimen.textAutoResize = "HEIGHT";
+    specimen.resize(width - 40, specimen.height);
+    specimen.fills = [{ type: "SOLID", color: { r: COLORS.ink.r, g: COLORS.ink.g, b: COLORS.ink.b } }];
+    if (style && font.family === info.fontFamily) {
+      await specimen.setTextStyleIdAsync(style.id);
+      specimen.characters = specimenCopy(info);
+    }
+    specimen.name = "Specimen";
+    specimen.autoRename = false;
+    card.appendChild(specimen);
+    const grid = await createGrid(width, Math.max(card.height, 72));
+    card.insertChild(0, grid);
+    grid.layoutPositioning = "ABSOLUTE";
+    grid.constraints = { horizontal: "STRETCH", vertical: "STRETCH" };
+    return card;
+  }
+  async function createTypographyRow(context, styles) {
+    const primary = styles[0];
+    const row = createAutoFrame("Row", "HORIZONTAL");
+    row.itemSpacing = 32;
+    row.counterAxisAlignItems = "MIN";
+    lockWidthHugHeight(row, INNER_WIDTH);
+    const copy = createAutoFrame("Copy", "VERTICAL");
+    copy.itemSpacing = 6;
+    lockWidthHugHeight(copy, COPY_WIDTH);
+    copy.appendChild(
+      await createText({
+        name: "Name",
+        characters: primary.name,
+        font: FONTS.medium,
+        size: 14,
+        width: COPY_WIDTH
+      })
+    );
+    copy.appendChild(
+      await createText({
+        name: "Description",
+        characters: DESCRIPTION_PLACEHOLDER,
+        size: 12,
+        color: COLORS.muted,
+        lineHeight: 18,
+        width: COPY_WIDTH
+      })
+    );
+    row.appendChild(copy);
+    const specimens = createAutoFrame("Specimens", "HORIZONTAL");
+    specimens.itemSpacing = 16;
+    const specimenWidth = Math.floor((INNER_WIDTH - COPY_WIDTH - 32 - 16 * (styles.length - 1)) / styles.length);
+    for (const style of styles) {
+      specimens.appendChild(await createSpecimenCard(context, style, specimenWidth));
+    }
+    row.appendChild(specimens);
+    return row;
+  }
+  function styleVariantKey(name) {
+    return name.replace(/[./_-]?(strong|bold|semibold)$/i, "");
+  }
+  function isStrongStyle(name) {
+    return /(^|[./_-])(strong|bold|semibold)$/i.test(name);
+  }
+
+  // src/generate/templates/spacing.ts
+  var TOKEN_WIDTH = 360;
+  var VALUE_WIDTH = 80;
+  var ROW_GAP = 8;
+  async function createHeader() {
+    const header = createAutoFrame("Header", "HORIZONTAL");
+    header.itemSpacing = 16;
+    header.paddingLeft = 16;
+    header.paddingRight = 16;
+    lockWidthHugHeight(header, INNER_WIDTH);
+    header.appendChild(await createText({ name: "Label", characters: "Token", size: 12, color: COLORS.faint, width: TOKEN_WIDTH }));
+    header.appendChild(await createText({ name: "Label", characters: "px", size: 12, color: COLORS.faint, width: VALUE_WIDTH }));
+    header.appendChild(await createText({ name: "Label", characters: "Example", size: 12, color: COLORS.faint }));
+    return header;
+  }
+  async function createSpacingRow(context, info, modeId, modeName, showMode) {
+    const variable = context.variables.get(info.id);
+    const collection = context.collections.get(info.collectionId);
+    const value = info.valuesByMode[modeId]?.number;
+    const row = createAutoFrame("Row", "HORIZONTAL");
+    row.itemSpacing = 16;
+    row.counterAxisAlignItems = "CENTER";
+    row.paddingTop = 14;
+    row.paddingBottom = 14;
+    row.paddingLeft = 16;
+    row.paddingRight = 16;
+    row.cornerRadius = 8;
+    row.fills = [{ type: "SOLID", color: { r: COLORS.row.r, g: COLORS.row.g, b: COLORS.row.b } }];
+    lockWidthHugHeight(row, INNER_WIDTH);
+    if (collection) applyMode(row, collection, modeId);
+    row.appendChild(
+      await createText({
+        name: "Token",
+        characters: showMode ? `${info.name}  \xB7  ${modeName}` : info.name,
+        font: FONTS.medium,
+        size: 13,
+        width: TOKEN_WIDTH
+      })
+    );
+    row.appendChild(
+      await createText({
+        name: "Value",
+        characters: value === void 0 ? "\u2014" : formatNumber(value),
+        size: 13,
+        color: COLORS.muted,
+        width: VALUE_WIDTH
+      })
+    );
+    const example = createAutoFrame("Example", "HORIZONTAL");
+    example.counterAxisAlignItems = "CENTER";
+    example.primaryAxisAlignItems = "MIN";
+    if (value !== void 0 && value > 0) {
+      const size = Math.max(1, Math.round(value));
+      const square = createRect("Shape", size, size, COLORS.space);
+      if (variable) {
+        tryBind(square, "width", variable);
+        tryBind(square, "height", variable);
+      }
+      example.appendChild(square);
+    }
+    row.appendChild(example);
+    return row;
+  }
+  async function createSpacingGroup(context, variables, collectionInfo) {
+    const group = createAutoFrame("Spacing", "VERTICAL");
+    group.itemSpacing = ROW_GAP;
+    lockWidthHugHeight(group, INNER_WIDTH);
+    group.appendChild(await createHeader());
+    const modes = selectedModes(context, collectionInfo);
+    const sortModeId = modes[0]?.id ?? collectionInfo.defaultModeId;
+    const sorted = [...variables].sort((left, right) => compareTokenValues(left, right, sortModeId));
+    for (const variable of sorted) {
+      for (const mode of modes) {
+        group.appendChild(await createSpacingRow(context, variable, mode.id, mode.name, modes.length > 1));
+      }
+    }
+    return group;
+  }
+
+  // src/generate/templates/radius.ts
+  var TOKEN_WIDTH2 = 360;
+  var VALUE_WIDTH2 = 80;
+  var PREVIEW = 32;
+  var ROW_GAP2 = 8;
+  async function createHeader2() {
+    const header = createAutoFrame("Header", "HORIZONTAL");
+    header.itemSpacing = 16;
+    header.paddingLeft = 16;
+    header.paddingRight = 16;
+    lockWidthHugHeight(header, INNER_WIDTH);
+    header.appendChild(await createText({ name: "Label", characters: "Token", size: 12, color: COLORS.faint, width: TOKEN_WIDTH2 }));
+    header.appendChild(await createText({ name: "Label", characters: "px", size: 12, color: COLORS.faint, width: VALUE_WIDTH2 }));
+    header.appendChild(await createText({ name: "Label", characters: "Example", size: 12, color: COLORS.faint }));
+    return header;
+  }
+  function bindRadius(node, variable) {
+    if (variable) tryBind(node, "cornerRadius", variable);
+  }
+  async function createRadiusExample(value, variable) {
+    const example = createAutoFrame("Example", "HORIZONTAL");
+    example.itemSpacing = 8;
+    example.counterAxisAlignItems = "CENTER";
+    const radius = Math.max(0, value ?? 0);
+    const full = radius >= 999 || radius >= PREVIEW / 2;
+    if (full) {
+      const circle = createRect("Shape", PREVIEW, PREVIEW, COLORS.radius);
+      circle.cornerRadius = PREVIEW / 2;
+      bindRadius(circle, variable);
+      example.appendChild(circle);
+      const pill = createRect("Shape", 56, PREVIEW, COLORS.radius);
+      pill.cornerRadius = PREVIEW / 2;
+      bindRadius(pill, variable);
+      example.appendChild(pill);
+      return example;
+    }
+    const square = createRect("Shape", PREVIEW, PREVIEW, COLORS.radius);
+    square.cornerRadius = radius;
+    bindRadius(square, variable);
+    example.appendChild(square);
+    return example;
+  }
+  async function createRadiusRow(context, info, modeId, modeName, showMode) {
+    const variable = context.variables.get(info.id);
+    const collection = context.collections.get(info.collectionId);
+    const value = info.valuesByMode[modeId]?.number;
+    const row = createAutoFrame("Row", "HORIZONTAL");
+    row.itemSpacing = 16;
+    row.counterAxisAlignItems = "CENTER";
+    row.paddingTop = 14;
+    row.paddingBottom = 14;
+    row.paddingLeft = 16;
+    row.paddingRight = 16;
+    row.cornerRadius = 8;
+    row.fills = [{ type: "SOLID", color: { r: COLORS.row.r, g: COLORS.row.g, b: COLORS.row.b } }];
+    lockWidthHugHeight(row, INNER_WIDTH);
+    if (collection) applyMode(row, collection, modeId);
+    row.appendChild(
+      await createText({
+        name: "Token",
+        characters: showMode ? `${info.name}  \xB7  ${modeName}` : info.name,
+        font: FONTS.medium,
+        size: 13,
+        width: TOKEN_WIDTH2
+      })
+    );
+    row.appendChild(
+      await createText({
+        name: "Value",
+        characters: value === void 0 ? "\u2014" : formatNumber(value),
+        size: 13,
+        color: COLORS.muted,
+        width: VALUE_WIDTH2
+      })
+    );
+    row.appendChild(await createRadiusExample(value, variable));
+    return row;
+  }
+  async function createRadiusGroup(context, variables, collectionInfo) {
+    const group = createAutoFrame("Radius", "VERTICAL");
+    group.itemSpacing = ROW_GAP2;
+    lockWidthHugHeight(group, INNER_WIDTH);
+    group.appendChild(await createHeader2());
+    const modes = selectedModes(context, collectionInfo);
+    const sortModeId = modes[0]?.id ?? collectionInfo.defaultModeId;
+    const sorted = [...variables].sort((left, right) => compareTokenValues(left, right, sortModeId));
+    for (const variable of sorted) {
+      for (const mode of modes) {
+        group.appendChild(await createRadiusRow(context, variable, mode.id, mode.name, modes.length > 1));
+      }
+    }
+    return group;
   }
 
   // src/generate/chrome.ts
@@ -603,459 +1061,11 @@
     lockWidthHugHeight(row, width);
     return row;
   }
-  function createStack(name, width, gap) {
-    const stack = createAutoFrame(name, "VERTICAL");
-    stack.itemSpacing = gap;
-    lockWidthHugHeight(stack, width);
-    return stack;
-  }
-
-  // src/generate/templates/color.ts
-  var SWATCH_WIDTH = 128;
-  var SWATCH_HEIGHT = 40;
-  var HEX_WIDTH = 108;
-  var NAME_WIDTH = 260;
-  function colorOf(info, modeId) {
-    return info.valuesByMode[modeId]?.color ?? { r: 0.85, g: 0.85, b: 0.85, a: 1 };
-  }
-  async function createBoundSwatch(context, info, collectionInfo, modeId, width, height, radius = 6) {
-    const variable = context.variables.get(info.id);
-    const collection = context.collections.get(info.collectionId);
-    const color = colorOf(info, modeId);
-    const frame = figma.createFrame();
-    frame.name = "Swatch";
-    frame.resize(width, height);
-    frame.cornerRadius = radius;
-    frame.clipsContent = true;
-    setFill(frame, COLORS.checker);
-    frame.strokes = [{ type: "SOLID", color: { r: COLORS.line.r, g: COLORS.line.g, b: COLORS.line.b } }];
-    frame.strokeWeight = 1;
-    frame.strokeAlign = "INSIDE";
-    if (collection) applyMode(frame, collection, modeId);
-    const fill = createRect("Fill", width, height, color);
-    if (variable) bindFill(fill, variable, color);
-    frame.appendChild(fill);
-    return frame;
-  }
-  function looksLikePalette(variables) {
-    if (variables.length < 4) return false;
-    const shades = variables.filter((variable) => isShadeLabel(leafName(variable.name)));
-    return shades.length >= Math.ceil(variables.length * 0.6);
-  }
-  function shadeSort(a, b) {
-    return compareLabels(leafName(a.name), leafName(b.name));
-  }
-  async function createPaletteCell(context, info, collectionInfo, width) {
-    const modes = selectedModes(context, collectionInfo);
-    const mode = modes[0];
-    const cell = createStack(info.name, width, 6);
-    const swatch = await createBoundSwatch(
-      context,
-      info,
-      collectionInfo,
-      mode?.id ?? collectionInfo.defaultModeId,
-      width,
-      56,
-      4
-    );
-    cell.appendChild(swatch);
-    stretch(swatch);
-    const value = mode ? info.valuesByMode[mode.id] : void 0;
-    const name = await createText({
-      characters: leafName(info.name),
-      font: FONTS.medium,
-      size: 10,
-      width
-    });
-    cell.appendChild(name);
-    stretch(name);
-    const hex = await createText({
-      characters: value?.color ? formatHex(value.color) : "Unresolved",
-      size: 10,
-      color: COLORS.muted,
-      width
-    });
-    cell.appendChild(hex);
-    stretch(hex);
-    if (value?.aliasName) {
-      const alias = await createText({
-        characters: formatAlias(value.aliasName),
-        size: 9,
-        color: COLORS.faint,
-        width
-      });
-      cell.appendChild(alias);
-      stretch(alias);
-    }
-    return cell;
-  }
-  async function createPaletteGroup(context, variables, collectionInfo) {
-    const sorted = [...variables].sort(shadeSort);
-    const columns = Math.min(sorted.length, 10);
-    const gap = 8;
-    const cellWidth = Math.floor((INNER_WIDTH - gap * (columns - 1)) / columns);
-    const group = createAutoFrame("Palette", "HORIZONTAL");
-    group.itemSpacing = gap;
-    group.layoutWrap = "WRAP";
-    group.counterAxisSpacing = 16;
-    lockWidthHugHeight(group, INNER_WIDTH);
-    for (const variable of sorted) {
-      group.appendChild(await createPaletteCell(context, variable, collectionInfo, cellWidth));
-    }
-    return group;
-  }
-  async function createSemanticColorRow(context, info, collectionInfo) {
-    const modes = selectedModes(context, collectionInfo);
-    const row = createRow(info.name, INNER_WIDTH);
-    const primary = modes[0];
-    const value = primary ? info.valuesByMode[primary.id] : void 0;
-    if (modes.length <= 1) {
-      row.appendChild(
-        await createBoundSwatch(
-          context,
-          info,
-          collectionInfo,
-          primary?.id ?? collectionInfo.defaultModeId,
-          SWATCH_WIDTH,
-          SWATCH_HEIGHT,
-          6
-        )
-      );
-    } else {
-      const swatches = createAutoFrame("Modes", "HORIZONTAL");
-      swatches.itemSpacing = 8;
-      swatches.counterAxisAlignItems = "CENTER";
-      for (const mode of modes) {
-        const column = createAutoFrame(mode.name, "VERTICAL");
-        column.itemSpacing = 4;
-        column.counterAxisAlignItems = "CENTER";
-        column.appendChild(await createBoundSwatch(context, info, collectionInfo, mode.id, 72, 36, 6));
-        column.appendChild(
-          await createText({
-            characters: mode.name,
-            size: 10,
-            color: COLORS.faint
-          })
-        );
-        swatches.appendChild(column);
-      }
-      row.appendChild(swatches);
-    }
-    row.appendChild(
-      await createText({
-        characters: value?.color ? formatHex(value.color) : "Unresolved",
-        font: FONTS.medium,
-        size: 12,
-        color: COLORS.accent,
-        width: HEX_WIDTH
-      })
-    );
-    const name = await createText({
-      characters: info.name,
-      font: FONTS.medium,
-      size: 12,
-      width: NAME_WIDTH
-    });
-    row.appendChild(name);
-    const alias = await createText({
-      characters: value?.aliasName ? formatAlias(value.aliasName) : "",
-      size: 12,
-      color: COLORS.muted,
-      width: 280
-    });
-    row.appendChild(alias);
-    grow(alias);
-    return row;
-  }
-  async function createColorGroup(context, variables, collectionInfo) {
-    if (looksLikePalette(variables) && selectedModes(context, collectionInfo).length <= 1) {
-      return createPaletteGroup(context, variables, collectionInfo);
-    }
-    const group = createStack("Color tokens", INNER_WIDTH, ROW_GAP);
-    for (const variable of variables) {
-      const row = await createSemanticColorRow(context, variable, collectionInfo);
-      group.appendChild(row);
-      stretch(row);
-    }
-    return group;
-  }
-  async function createPaletteColumns(context, columns, collectionInfo) {
-    const wrap = createAutoFrame("Palettes", "HORIZONTAL");
-    wrap.itemSpacing = 16;
-    wrap.layoutWrap = "WRAP";
-    wrap.counterAxisSpacing = 24;
-    lockWidthHugHeight(wrap, INNER_WIDTH);
-    const columnWidth = 80;
-    for (const column of columns) {
-      const frame = createStack(column.title, columnWidth, 8);
-      const title = await createText({
-        characters: column.title,
-        font: FONTS.medium,
-        size: 12,
-        color: COLORS.muted,
-        width: columnWidth
-      });
-      frame.appendChild(title);
-      stretch(title);
-      const sorted = [...column.variables].sort(shadeSort);
-      for (const variable of sorted) {
-        const cell = await createPaletteCell(context, variable, collectionInfo, columnWidth);
-        frame.appendChild(cell);
-        stretch(cell);
-      }
-      wrap.appendChild(frame);
-    }
-    return wrap;
-  }
-  function paletteTitle(name) {
-    const parts = splitName(name);
-    return parts[parts.length - 1] ?? name;
-  }
-  function isPaletteFamily(variables) {
-    return looksLikePalette(variables);
-  }
-
-  // src/generate/templates/typography.ts
-  function specimenCopy(style) {
-    const name = style.name.toLowerCase();
-    if (/(display|hero|headline)/.test(name)) return "Design systems, documented";
-    if (/(title|heading|h[1-6])/.test(name)) return "Section heading";
-    if (/(caption|label|overline|eyebrow|meta)/.test(name)) return "Supporting label";
-    if (/(code|mono)/.test(name)) return "token.name = value";
-    if (style.fontSize >= 28) return "Design systems, documented";
-    if (style.fontSize >= 20) return "Section heading";
-    if (style.fontSize <= 12) return "Supporting label for dense interface text";
-    return "The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs.";
-  }
-  async function createTypographySpecimen(context, info) {
-    const style = context.styles.get(info.id);
-    const card = createAutoFrame(info.name, "VERTICAL");
-    card.itemSpacing = 16;
-    card.paddingTop = 24;
-    card.paddingBottom = 20;
-    card.paddingLeft = 24;
-    card.paddingRight = 24;
-    applyCardChrome(card);
-    lockWidthHugHeight(card, INNER_WIDTH);
-    const specimen = figma.createText();
-    specimen.name = "Specimen";
-    const font = await loadFont({ family: info.fontFamily, style: info.fontStyle });
-    specimen.fontName = font;
-    specimen.characters = specimenCopy(info);
-    specimen.textAutoResize = "HEIGHT";
-    specimen.resize(INNER_WIDTH - 48, specimen.height);
-    specimen.fills = [{ type: "SOLID", color: { r: COLORS.ink.r, g: COLORS.ink.g, b: COLORS.ink.b } }];
-    if (style && font.family === info.fontFamily) {
-      await specimen.setTextStyleIdAsync(style.id);
-      specimen.characters = specimenCopy(info);
-    }
-    card.appendChild(specimen);
-    stretch(specimen);
-    const details = [
-      info.name,
-      `${info.fontFamily} ${info.fontStyle}`,
-      `${info.fontSize}px`,
-      `Line height ${info.lineHeight}`,
-      `Letter spacing ${info.letterSpacing}`
-    ];
-    if (info.textCase !== "Original") details.push(info.textCase);
-    if (info.textDecoration !== "None") details.push(info.textDecoration);
-    if (!style || font.family !== info.fontFamily) {
-      details.push("Font unavailable; specimen uses a fallback");
-    }
-    const meta = createAutoFrame("Meta", "VERTICAL");
-    meta.itemSpacing = 4;
-    lockWidthHugHeight(meta, INNER_WIDTH - 48);
-    const styleName = await createText({
-      name: "Style name",
-      characters: leafName(info.name),
-      font: FONTS.medium,
-      size: 13,
-      width: INNER_WIDTH - 48
-    });
-    meta.appendChild(styleName);
-    stretch(styleName);
-    const detailText = await createText({
-      name: "Details",
-      characters: details.join("   \xB7   "),
-      size: 12,
-      color: COLORS.muted,
-      width: INNER_WIDTH - 48
-    });
-    meta.appendChild(detailText);
-    stretch(detailText);
-    card.appendChild(meta);
-    stretch(meta);
-    return card;
-  }
-
-  // src/generate/templates/spacing.ts
-  var MAX_BAR = 480;
-  var NAME_WIDTH2 = 220;
-  var REM_WIDTH = 72;
-  var PX_WIDTH = 64;
-  var ROW_GAP2 = 8;
-  function barWidth(value, maxValue) {
-    if (value === void 0 || Number.isNaN(value)) return 2;
-    const absolute = Math.abs(value);
-    if (maxValue <= MAX_BAR) return Math.max(2, absolute);
-    return Math.max(2, Math.round(absolute / maxValue * MAX_BAR));
-  }
-  function spacingMax(variables, collectionInfo, context) {
-    const modes = selectedModes(context, collectionInfo);
-    let max = 0;
-    for (const variable of variables) {
-      for (const mode of modes) {
-        const value = variable.valuesByMode[mode.id]?.number;
-        if (value !== void 0) max = Math.max(max, Math.abs(value));
-      }
-    }
-    return max;
-  }
-  async function createSpacingRow(context, info, collectionInfo, maxValue) {
-    const variable = context.variables.get(info.id);
-    const collection = context.collections.get(info.collectionId);
-    const modes = selectedModes(context, collectionInfo);
-    const row = createStack(info.name, INNER_WIDTH, 6);
-    for (const mode of modes) {
-      const value = info.valuesByMode[mode.id];
-      const line = createAutoFrame(mode.name, "HORIZONTAL");
-      line.itemSpacing = 16;
-      line.counterAxisAlignItems = "CENTER";
-      if (collection) applyMode(line, collection, mode.id);
-      line.appendChild(
-        await createText({
-          characters: modes.length > 1 ? `${info.name}  \xB7  ${mode.name}` : info.name,
-          size: 12,
-          color: COLORS.muted,
-          width: NAME_WIDTH2
-        })
-      );
-      const numeric = value?.number;
-      line.appendChild(
-        await createText({
-          characters: numeric === void 0 ? "\u2014" : formatRem(numeric),
-          size: 12,
-          color: COLORS.ink,
-          width: REM_WIDTH
-        })
-      );
-      line.appendChild(
-        await createText({
-          characters: numeric === void 0 ? "\u2014" : formatPx(numeric),
-          size: 12,
-          color: COLORS.faint,
-          width: PX_WIDTH
-        })
-      );
-      const bar = createRect("Bar", barWidth(numeric, maxValue), 10, COLORS.accent);
-      bar.cornerRadius = 2;
-      if (variable && numeric !== void 0 && maxValue <= MAX_BAR && numeric > 0) {
-        tryBind(bar, "width", variable);
-      }
-      line.appendChild(bar);
-      if (value?.aliasName) {
-        line.appendChild(
-          await createText({
-            characters: formatAlias(value.aliasName),
-            size: 11,
-            color: COLORS.faint
-          })
-        );
-      }
-      row.appendChild(line);
-      stretch(line);
-    }
-    return row;
-  }
-  async function createSpacingGroup(context, variables, collectionInfo) {
-    const stack = createStack("Spacing tokens", INNER_WIDTH, ROW_GAP2);
-    const sorted = [...variables].sort((left, right) => {
-      const leftValue = left.valuesByMode[collectionInfo.defaultModeId]?.number ?? 0;
-      const rightValue = right.valuesByMode[collectionInfo.defaultModeId]?.number ?? 0;
-      return leftValue - rightValue;
-    });
-    const maxValue = spacingMax(sorted, collectionInfo, context);
-    for (const variable of sorted) {
-      const row = await createSpacingRow(context, variable, collectionInfo, maxValue);
-      stack.appendChild(row);
-      stretch(row);
-    }
-    return stack;
-  }
-
-  // src/generate/templates/radius.ts
-  var PREVIEW = 40;
-  var VALUE_WIDTH = 88;
-  function radiusLabel(value) {
-    if (value === void 0) return "\u2014";
-    if (value >= 999) return formatPx(value);
-    return formatRem(value);
-  }
-  async function createRadiusRow(context, info, collectionInfo) {
-    const variable = context.variables.get(info.id);
-    const collection = context.collections.get(info.collectionId);
-    const modes = selectedModes(context, collectionInfo);
-    const stack = createStack(info.name, INNER_WIDTH, ROW_GAP);
-    for (const mode of modes) {
-      const value = info.valuesByMode[mode.id];
-      const row = createRow(`${info.name} ${mode.name}`, INNER_WIDTH);
-      if (collection) applyMode(row, collection, mode.id);
-      const shape = createRect("Radius", PREVIEW, PREVIEW, COLORS.accent);
-      const radius = Math.max(0, value?.number ?? 0);
-      shape.cornerRadius = radius;
-      if (variable) tryBind(shape, "cornerRadius", variable);
-      row.appendChild(shape);
-      row.appendChild(
-        await createText({
-          characters: radiusLabel(value?.number),
-          font: FONTS.medium,
-          size: 12,
-          color: COLORS.accent,
-          width: VALUE_WIDTH
-        })
-      );
-      const name = await createText({
-        characters: modes.length > 1 ? `${info.name}  \xB7  ${mode.name}` : info.name,
-        font: FONTS.medium,
-        size: 12,
-        width: 280
-      });
-      row.appendChild(name);
-      grow(name);
-      if (value?.aliasName) {
-        row.appendChild(
-          await createText({
-            characters: formatAlias(value.aliasName),
-            size: 12,
-            color: COLORS.muted
-          })
-        );
-      }
-      stack.appendChild(row);
-      stretch(row);
-    }
-    return stack;
-  }
-  async function createRadiusGroup(context, variables, collectionInfo) {
-    const group = createStack("Radius tokens", INNER_WIDTH, ROW_GAP);
-    const sorted = [...variables].sort((left, right) => {
-      const leftValue = left.valuesByMode[collectionInfo.defaultModeId]?.number ?? 0;
-      const rightValue = right.valuesByMode[collectionInfo.defaultModeId]?.number ?? 0;
-      return leftValue - rightValue;
-    });
-    for (const variable of sorted) {
-      const row = await createRadiusRow(context, variable, collectionInfo);
-      group.appendChild(row);
-      stretch(row);
-    }
-    return group;
-  }
 
   // src/generate/templates/fontsize.ts
-  var REM_WIDTH2 = 64;
+  var REM_WIDTH = 64;
   var ALIAS_WIDTH = 132;
-  var PX_WIDTH2 = 48;
+  var PX_WIDTH = 48;
   async function createFontSizeCard(context, info, collectionInfo, width) {
     const variable = context.variables.get(info.id);
     const collection = context.collections.get(info.collectionId);
@@ -1063,7 +1073,7 @@
     const mode = modes[0];
     const value = mode ? info.valuesByMode[mode.id] : void 0;
     const size = Math.max(10, value?.number ?? 16);
-    const card = createAutoFrame(info.name, "VERTICAL");
+    const card = createAutoFrame("Card", "VERTICAL");
     card.itemSpacing = 16;
     card.paddingTop = 20;
     card.paddingBottom = 16;
@@ -1073,7 +1083,6 @@
     lockWidthHugHeight(card, width);
     if (collection && mode) applyMode(card, collection, mode.id);
     const specimen = figma.createText();
-    specimen.name = "Aa";
     const font = await loadFont(FONTS.regular);
     specimen.fontName = font;
     specimen.fontSize = size;
@@ -1086,12 +1095,15 @@
       } catch {
       }
     }
+    specimen.name = "Specimen";
+    specimen.autoRename = false;
     card.appendChild(specimen);
     const meta = createAutoFrame("Meta", "HORIZONTAL");
     meta.itemSpacing = 16;
     meta.counterAxisAlignItems = "CENTER";
     lockWidthHugHeight(meta, width - 40);
     const name = await createText({
+      name: "Name",
       characters: info.name,
       font: FONTS.medium,
       size: 12,
@@ -1101,14 +1113,16 @@
     grow(name);
     meta.appendChild(
       await createText({
+        name: "Value",
         characters: value?.number === void 0 ? "\u2014" : formatRem(value.number),
         size: 12,
         color: COLORS.accent,
-        width: REM_WIDTH2
+        width: REM_WIDTH
       })
     );
     meta.appendChild(
       await createText({
+        name: "Alias",
         characters: value?.aliasName ? formatAlias(value.aliasName) : value?.number === void 0 ? "\u2014" : formatRem(value.number),
         font: FONTS.medium,
         size: 12,
@@ -1117,10 +1131,11 @@
     );
     meta.appendChild(
       await createText({
+        name: "Label",
         characters: value?.number === void 0 ? "\u2014" : formatPx(value.number),
         size: 12,
         color: COLORS.faint,
-        width: PX_WIDTH2
+        width: PX_WIDTH
       })
     );
     card.appendChild(meta);
@@ -1129,6 +1144,7 @@
       for (const extra of modes.slice(1)) {
         const extraValue = info.valuesByMode[extra.id];
         const line = await createText({
+          name: "Value",
           characters: `${extra.name}: ${extraValue?.number === void 0 ? "\u2014" : `${formatRem(extraValue.number)} \xB7 ${formatPx(extraValue.number)}`}`,
           size: 11,
           color: COLORS.muted,
@@ -1167,19 +1183,20 @@
     const variable = context.variables.get(info.id);
     const collection = context.collections.get(info.collectionId);
     const modes = selectedModes(context, collectionInfo);
-    const stack = createAutoFrame(info.name, "VERTICAL");
+    const stack = createAutoFrame("Stack", "VERTICAL");
     stack.itemSpacing = ITEM_GAP;
     for (const mode of modes) {
       const value = info.valuesByMode[mode.id];
-      const row = createRow(`${info.name} ${mode.name}`, INNER_WIDTH);
+      const row = createRow("Row", INNER_WIDTH);
       if (collection) applyMode(row, collection, mode.id);
-      const chip = createRect("Opacity", 72, 28, COLORS.accent);
+      const chip = createRect("Example", 72, 28, COLORS.accent);
       chip.cornerRadius = 6;
       chip.opacity = opacityAmount(value?.number);
       if (variable) tryBind(chip, "opacity", variable);
       row.appendChild(chip);
       row.appendChild(
         await createText({
+          name: "Value",
           characters: value?.display ?? "Unresolved",
           font: FONTS.medium,
           size: 12,
@@ -1188,6 +1205,7 @@
         })
       );
       const name = await createText({
+        name: "Token",
         characters: modes.length > 1 ? `${info.name}  \xB7  ${mode.name}` : info.name,
         font: FONTS.medium,
         size: 12,
@@ -1198,6 +1216,7 @@
       if (value?.aliasName) {
         row.appendChild(
           await createText({
+            name: "Alias",
             characters: formatAlias(value.aliasName),
             size: 12,
             color: COLORS.muted
@@ -1212,7 +1231,7 @@
   async function createValueCard(context, info, collectionInfo, kind) {
     const collection = context.collections.get(info.collectionId);
     const variable = context.variables.get(info.id);
-    const card = createAutoFrame(info.name, "VERTICAL");
+    const card = createAutoFrame("Card", "VERTICAL");
     card.itemSpacing = 10;
     card.paddingTop = 16;
     card.paddingBottom = 16;
@@ -1223,6 +1242,7 @@
     const modes = selectedModes(context, collectionInfo);
     card.appendChild(
       await createText({
+        name: "Name",
         characters: info.name,
         font: FONTS.medium,
         size: 12,
@@ -1231,12 +1251,13 @@
     );
     for (const mode of modes) {
       const value = info.valuesByMode[mode.id];
-      const block = createAutoFrame(mode.name, "VERTICAL");
+      const block = createAutoFrame("Mode", "VERTICAL");
       block.itemSpacing = 6;
       if (collection) applyMode(block, collection, mode.id);
       if (modes.length > 1) {
         block.appendChild(
           await createText({
+            name: "Label",
             characters: mode.name,
             font: FONTS.medium,
             size: 11,
@@ -1254,6 +1275,7 @@
         setFill(pill, value?.boolean ? COLORS.accent : COLORS.track);
         pill.appendChild(
           await createText({
+            name: "Value",
             characters: value?.boolean ? "True" : "False",
             font: FONTS.medium,
             size: 12,
@@ -1263,6 +1285,7 @@
         block.appendChild(pill);
       } else if (kind === "string" && value?.string) {
         const sample = await createText({
+          name: "Specimen",
           characters: value.string,
           size: 16,
           width: 288
@@ -1277,10 +1300,13 @@
           } catch {
           }
         }
+        sample.name = "Specimen";
+        sample.autoRename = false;
         block.appendChild(sample);
       } else {
         block.appendChild(
           await createText({
+            name: "Value",
             characters: value?.number !== void 0 ? formatNumber(value.number) : value?.display ?? "Unresolved",
             font: FONTS.medium,
             size: kind === "typography-number" || kind === "number" ? 20 : 14
@@ -1290,6 +1316,7 @@
       if (value?.aliasName) {
         block.appendChild(
           await createText({
+            name: "Alias",
             characters: formatAlias(value.aliasName),
             size: 11,
             color: COLORS.faint
@@ -1299,6 +1326,7 @@
       if (info.description && modes.length === 1) {
         block.appendChild(
           await createText({
+            name: "Description",
             characters: info.description,
             size: 11,
             color: COLORS.faint,
@@ -1313,13 +1341,14 @@
   async function createFloatRow(context, info, collectionInfo) {
     const collection = context.collections.get(info.collectionId);
     const modes = selectedModes(context, collectionInfo);
-    const stack = createAutoFrame(info.name, "VERTICAL");
+    const stack = createAutoFrame("Stack", "VERTICAL");
     stack.itemSpacing = 6;
     for (const mode of modes) {
       const value = info.valuesByMode[mode.id];
-      const row = createRow(`${info.name} ${mode.name}`, INNER_WIDTH);
+      const row = createRow("Row", INNER_WIDTH);
       if (collection) applyMode(row, collection, mode.id);
       const name = await createText({
+        name: "Token",
         characters: modes.length > 1 ? `${info.name}  \xB7  ${mode.name}` : info.name,
         font: FONTS.medium,
         size: 12,
@@ -1329,6 +1358,7 @@
       grow(name);
       row.appendChild(
         await createText({
+          name: "Value",
           characters: value?.number !== void 0 ? formatNumber(value.number) : value?.display ?? "Unresolved",
           font: FONTS.medium,
           size: 13,
@@ -1339,6 +1369,7 @@
       if (value?.aliasName) {
         row.appendChild(
           await createText({
+            name: "Alias",
             characters: formatAlias(value.aliasName),
             size: 12,
             color: COLORS.muted
@@ -1351,7 +1382,7 @@
     return stack;
   }
   async function createFloatGroup(context, variables, collectionInfo) {
-    const group = createAutoFrame("Float tokens", "VERTICAL");
+    const group = createAutoFrame("Floats", "VERTICAL");
     group.itemSpacing = 8;
     for (const variable of variables) {
       const row = await createFloatRow(context, variable, collectionInfo);
@@ -1370,7 +1401,7 @@
     return group;
   }
   async function createOpacityGroup(context, variables, collectionInfo) {
-    const group = createAutoFrame("Opacity tokens", "VERTICAL");
+    const group = createAutoFrame("Opacity", "VERTICAL");
     group.itemSpacing = ITEM_GAP;
     for (const variable of variables) {
       group.appendChild(await createOpacityRow(context, variable, collectionInfo));
@@ -1379,12 +1410,119 @@
   }
 
   // src/generate/templates/swatches.ts
-  var SWATCH_WIDTH2 = 160;
-  var SWATCH_HEIGHT2 = 156;
+  var SWATCH_WIDTH = 128;
+  var SWATCH_HEIGHT = 128;
   var SWATCH_GAP = 8;
-  var COPY_WIDTH = 240;
-  var DESCRIPTION_PLACEHOLDER = "Add a description for this color.";
-  function shadeSort2(a, b) {
+  var COPY_WIDTH2 = 240;
+  var DESCRIPTION_PLACEHOLDER2 = "Add a description for this color.";
+  var CHECKER_PNG = new Uint8Array([
+    137,
+    80,
+    78,
+    71,
+    13,
+    10,
+    26,
+    10,
+    0,
+    0,
+    0,
+    13,
+    73,
+    72,
+    68,
+    82,
+    0,
+    0,
+    0,
+    16,
+    0,
+    0,
+    0,
+    16,
+    8,
+    6,
+    0,
+    0,
+    0,
+    31,
+    243,
+    255,
+    97,
+    0,
+    0,
+    0,
+    32,
+    73,
+    68,
+    65,
+    84,
+    120,
+    218,
+    99,
+    248,
+    79,
+    0,
+    48,
+    48,
+    48,
+    72,
+    225,
+    197,
+    163,
+    6,
+    12,
+    11,
+    3,
+    8,
+    41,
+    32,
+    194,
+    130,
+    81,
+    3,
+    134,
+    190,
+    1,
+    0,
+    134,
+    202,
+    11,
+    31,
+    5,
+    130,
+    167,
+    217,
+    0,
+    0,
+    0,
+    0,
+    73,
+    69,
+    78,
+    68,
+    174,
+    66,
+    96,
+    130
+  ]);
+  var checkerHash = null;
+  function checkerImageHash() {
+    if (!checkerHash) checkerHash = figma.createImage(CHECKER_PNG).hash;
+    return checkerHash;
+  }
+  function checkerPaint() {
+    return {
+      type: "IMAGE",
+      imageHash: checkerImageHash(),
+      scaleMode: "TILE",
+      scalingFactor: 1
+    };
+  }
+  function isAlphaColor(color) {
+    return color.a < 1;
+  }
+  function shadeSort(a, b) {
     return compareLabels(leafName(a.name), leafName(b.name));
   }
   function familyKey(name) {
@@ -1399,10 +1537,10 @@
     return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
   }
   function colorLeaves(node) {
-    return collectTreeItems(node).filter((item) => item.resolvedType === "COLOR").sort(shadeSort2);
+    return collectTreeItems(node).filter((item) => item.resolvedType === "COLOR").sort(shadeSort);
   }
   function directColors(node) {
-    return node.items.filter((item) => item.resolvedType === "COLOR").sort(shadeSort2);
+    return node.items.filter((item) => item.resolvedType === "COLOR").sort(shadeSort);
   }
   function looksLikeScale(variables) {
     if (variables.length < 4) return false;
@@ -1424,25 +1562,26 @@
   async function createCopy(title) {
     const copy = createAutoFrame("Copy", "VERTICAL");
     copy.itemSpacing = 6;
-    copy.resize(COPY_WIDTH, 1);
+    copy.resize(COPY_WIDTH2, 1);
     copy.counterAxisSizingMode = "FIXED";
     copy.primaryAxisSizingMode = "AUTO";
     copy.appendChild(
       await createText({
+        name: "Name",
         characters: title,
         font: FONTS.semibold,
         size: 16,
-        width: COPY_WIDTH
+        width: COPY_WIDTH2
       })
     );
     copy.appendChild(
       await createText({
         name: "Description",
-        characters: DESCRIPTION_PLACEHOLDER,
+        characters: DESCRIPTION_PLACEHOLDER2,
         size: 12,
         color: COLORS.muted,
         lineHeight: 18,
-        width: COPY_WIDTH
+        width: COPY_WIDTH2
       })
     );
     return copy;
@@ -1451,22 +1590,33 @@
     const variable = context.variables.get(info.id);
     const collection = context.collections.get(info.collectionId);
     const color = info.valuesByMode[modeId]?.color ?? { r: 0.85, g: 0.85, b: 0.85, a: 1 };
-    const card = createAutoFrame(info.name, "VERTICAL");
+    const card = createAutoFrame("Card", "VERTICAL");
     card.itemSpacing = 8;
     const swatch = figma.createFrame();
     swatch.name = "Swatch";
-    swatch.resize(SWATCH_WIDTH2, SWATCH_HEIGHT2);
+    swatch.resize(SWATCH_WIDTH, SWATCH_HEIGHT);
     swatch.cornerRadius = 6;
     swatch.clipsContent = true;
     swatch.strokes = [{ type: "SOLID", color: { r: 0, g: 0, b: 0 }, opacity: 0.08 }];
     swatch.strokeWeight = 1;
     swatch.strokeAlign = "INSIDE";
-    setFill(swatch, color);
     if (collection) applyMode(swatch, collection, modeId);
-    if (variable) bindFill(swatch, variable, color);
+    if (isAlphaColor(color)) {
+      const colorPaint = variable ? figma.variables.setBoundVariableForPaint(
+        { type: "SOLID", color: { r: color.r, g: color.g, b: color.b }, opacity: color.a },
+        "color",
+        variable
+      ) : { type: "SOLID", color: { r: color.r, g: color.g, b: color.b }, opacity: color.a };
+      swatch.fills = [checkerPaint(), colorPaint];
+    } else if (variable) {
+      bindFill(swatch, variable, color);
+    } else {
+      setFill(swatch, color);
+    }
     card.appendChild(swatch);
     card.appendChild(
       await createText({
+        name: "Label",
         characters: label,
         font: FONTS.medium,
         size: 12
@@ -1474,6 +1624,7 @@
     );
     card.appendChild(
       await createText({
+        name: "Value",
         characters: modeHex(info, modeId),
         size: 11,
         color: COLORS.faint
@@ -1482,11 +1633,11 @@
     return card;
   }
   async function createEmptyCard(label) {
-    const card = createAutoFrame("Empty", "VERTICAL");
+    const card = createAutoFrame("Card", "VERTICAL");
     card.itemSpacing = 8;
     const swatch = figma.createFrame();
     swatch.name = "Swatch";
-    swatch.resize(SWATCH_WIDTH2, SWATCH_HEIGHT2);
+    swatch.resize(SWATCH_WIDTH, SWATCH_HEIGHT);
     swatch.cornerRadius = 6;
     swatch.fills = [];
     swatch.strokes = [{ type: "SOLID", color: { r: 0, g: 0, b: 0 }, opacity: 0.06 }];
@@ -1495,6 +1646,7 @@
     card.appendChild(swatch);
     card.appendChild(
       await createText({
+        name: "Label",
         characters: label,
         font: FONTS.medium,
         size: 12,
@@ -1503,44 +1655,45 @@
     );
     return card;
   }
-  async function createScaleRow(context, title, variables, steps, modeId) {
+  async function placeScaleRow(layout, context, title, variables, steps, modeId) {
     const byStep = new Map(variables.map((variable) => [leafName(variable.name), variable]));
-    const row = createAutoFrame(title, "HORIZONTAL");
-    row.itemSpacing = 32;
-    row.counterAxisAlignItems = "MIN";
-    row.appendChild(await createCopy(title));
-    const swatches = createAutoFrame("Swatches", "HORIZONTAL");
-    swatches.itemSpacing = SWATCH_GAP;
+    const copy = layout.place(await createCopy(title));
+    let x = layout.pad + COPY_WIDTH2 + 32;
+    const y = copy.y;
     for (const step of steps) {
       const variable = byStep.get(step);
-      swatches.appendChild(
-        variable ? await createSwatchCard(context, variable, modeId, step) : await createEmptyCard(step)
-      );
+      const card = variable ? await createSwatchCard(context, variable, modeId, step) : await createEmptyCard(step);
+      const placed = layout.placeAt(card, x, y);
+      x = placed.x + placed.width + SWATCH_GAP;
     }
-    row.appendChild(swatches);
-    return row;
+    layout.nextRow(28);
   }
-  async function createLooseSwatches(context, title, variables, collection) {
+  async function placeLooseSwatches(layout, context, title, variables, collection) {
     const modes = selectedModes(context, collection);
-    const family = createAutoFrame(title, "VERTICAL");
-    family.itemSpacing = 28;
     for (const mode of modes) {
       const rowTitle2 = modes.length > 1 ? `${displayTitle(title)} (${mode.name.toLowerCase()} mode)` : displayTitle(title);
-      const row = createAutoFrame(rowTitle2, "HORIZONTAL");
-      row.itemSpacing = 32;
-      row.counterAxisAlignItems = "MIN";
-      row.appendChild(await createCopy(rowTitle2));
-      const swatches = createAutoFrame("Swatches", "HORIZONTAL");
-      swatches.itemSpacing = SWATCH_GAP;
-      swatches.layoutWrap = "WRAP";
-      swatches.counterAxisSpacing = 16;
+      const copy = layout.place(await createCopy(rowTitle2));
+      const cards = [];
       for (const variable of variables) {
-        swatches.appendChild(await createSwatchCard(context, variable, mode.id, leafName(variable.name)));
+        cards.push(await createSwatchCard(context, variable, mode.id, leafName(variable.name)));
       }
-      row.appendChild(swatches);
-      family.appendChild(row);
+      const startX = layout.pad + COPY_WIDTH2 + 32;
+      let x = startX;
+      let y = copy.y;
+      let rowHeight = copy.height;
+      const right = layout.pad + Math.max(layout.contentWidth, COPY_WIDTH2 + 32 + SWATCH_WIDTH);
+      for (const card of cards) {
+        if (x > startX && x + card.width > right) {
+          y += rowHeight + 16;
+          x = startX;
+          rowHeight = 0;
+        }
+        const placed = layout.placeAt(card, x, y);
+        x = placed.x + placed.width + SWATCH_GAP;
+        rowHeight = Math.max(rowHeight, placed.height);
+      }
+      layout.nextRow(28);
     }
-    return family;
   }
   function rowTitle(familyTitle, rowLabel, familyNodeCount, modeCount) {
     const family = displayTitle(familyTitle);
@@ -1550,24 +1703,20 @@
     if (modeCount > 1) return `${family} (${rowLabel.toLowerCase()} mode)`;
     return family;
   }
-  async function createFamilyBlock(context, title, rows, familyNodeCount, modeCount) {
-    const family = createAutoFrame(title, "VERTICAL");
-    family.itemSpacing = 28;
+  async function placeFamilyBlock(layout, context, title, rows, familyNodeCount, modeCount) {
     const steps = [...new Set(rows.flatMap((row) => row.variables.map((variable) => leafName(variable.name))))].sort(
       compareLabels
     );
     for (const row of rows) {
-      family.appendChild(
-        await createScaleRow(
-          context,
-          rowTitle(title, row.label, familyNodeCount, modeCount),
-          row.variables,
-          steps,
-          row.modeId
-        )
+      await placeScaleRow(
+        layout,
+        context,
+        rowTitle(title, row.label, familyNodeCount, modeCount),
+        row.variables,
+        steps,
+        row.modeId
       );
     }
-    return family;
   }
   function pairFamilies(nodes) {
     const families = [];
@@ -1596,7 +1745,7 @@
     const consumed = new Set(paired.flatMap((family) => family.nodes.map((entry) => entry.path)));
     families.push(...paired);
     if (node.items.length > 0) {
-      const items = node.items.filter((item) => item.resolvedType === "COLOR").sort(shadeSort2);
+      const items = node.items.filter((item) => item.resolvedType === "COLOR").sort(shadeSort);
       if (looksLikeScale(items)) {
         families.push({
           title: node.name || "Colors",
@@ -1611,9 +1760,7 @@
       collectFamilies(child, families, leftovers);
     }
   }
-  async function createSwatchSheet(context, variables, collection) {
-    const sheet = createAutoFrame(`${collection.name} swatches`, "VERTICAL");
-    sheet.itemSpacing = 36;
+  async function placeSwatchSheet(layout, context, variables, collection) {
     const tree = buildTree(variables.filter((variable) => variable.resolvedType === "COLOR"));
     const modes = selectedModes(context, collection);
     const families = [];
@@ -1644,20 +1791,21 @@
         }
       }
       if (rows.length === 0) continue;
-      sheet.appendChild(await createFamilyBlock(context, family.title, rows, family.nodes.length, modes.length));
+      await placeFamilyBlock(layout, context, family.title, rows, family.nodes.length, modes.length);
+      layout.nextRow(8);
     }
     if (leftovers.length > 0) {
-      sheet.appendChild(await createLooseSwatches(context, families.length > 0 ? "Other colors" : collection.name, leftovers, collection));
+      await placeLooseSwatches(layout, context, families.length > 0 ? "Other colors" : collection.name, leftovers, collection);
     }
-    return sheet;
   }
 
   // src/generate/document.ts
   async function createSectionHeader(title, subtitle) {
-    const header = createAutoFrame(title, "VERTICAL");
+    const header = createAutoFrame("Header", "VERTICAL");
     header.itemSpacing = 6;
     header.appendChild(
       await createText({
+        name: "Title",
         characters: title,
         font: FONTS.semibold,
         size: 22
@@ -1666,6 +1814,7 @@
     if (subtitle) {
       header.appendChild(
         await createText({
+          name: "Subtitle",
           characters: subtitle,
           size: 13,
           color: COLORS.muted,
@@ -1677,6 +1826,7 @@
   }
   async function createGroupHeader(title, depth) {
     return createText({
+      name: "Title",
       characters: title,
       font: FONTS.medium,
       size: depth <= 1 ? 14 : 12,
@@ -1685,20 +1835,22 @@
   }
   async function createTypeLabel(title) {
     return createText({
+      name: "Label",
       characters: title,
       font: FONTS.medium,
       size: 11,
       color: COLORS.faint
     });
   }
-  function colorItems(node) {
-    return collectTreeItems(node).filter((item) => item.resolvedType === "COLOR");
+  async function placeLabeled(layout, title, group, wrap) {
+    const nodes = takeChildren(group);
+    layout.place(await createTypeLabel(title));
+    layout.nextRow(8);
+    if (wrap) layout.placeWrap(nodes, 8, 8);
+    else layout.placeStack(nodes, 8);
+    group.remove();
   }
-  function isColorOnly(node) {
-    const items = collectTreeItems(node);
-    return items.length > 0 && items.every((item) => item.resolvedType === "COLOR");
-  }
-  async function renderVariableItems(context, items, collection) {
+  async function renderVariableItems(layout, context, items, collection) {
     const buckets = /* @__PURE__ */ new Map();
     for (const item of items) {
       const kind = visualizationFor(context, item.id, item.inferredKind);
@@ -1706,30 +1858,30 @@
       list.push(item);
       buckets.set(kind, list);
     }
-    const nodes = [];
-    async function addLabeled(title, node) {
-      const wrap = createAutoFrame(title, "VERTICAL");
-      wrap.itemSpacing = 8;
-      lockWidthHugHeight(wrap, INNER_WIDTH);
-      const label = await createTypeLabel(title);
-      wrap.appendChild(label);
-      stretch(label);
-      wrap.appendChild(node);
-      stretch(node);
-      nodes.push(wrap);
-    }
     const colors = buckets.get("color");
-    if (colors?.length) await addLabeled("Colors", await createColorGroup(context, colors, collection));
+    if (colors?.length) {
+      await placeLabeled(layout, "Colors", await createColorGroup(context, colors, collection), true);
+    }
     const radii = buckets.get("radius");
-    if (radii?.length) await addLabeled("Radius", await createRadiusGroup(context, radii, collection));
+    if (radii?.length) {
+      await placeLabeled(layout, "Radius", await createRadiusGroup(context, radii, collection), false);
+    }
     const spacing = buckets.get("spacing");
-    if (spacing?.length) await addLabeled("Spacing", await createSpacingGroup(context, spacing, collection));
+    if (spacing?.length) {
+      await placeLabeled(layout, "Spacing", await createSpacingGroup(context, spacing, collection), false);
+    }
     const fontSizes = buckets.get("font-size");
-    if (fontSizes?.length) await addLabeled("Font size", await createFontSizeGroup(context, fontSizes, collection));
+    if (fontSizes?.length) {
+      await placeLabeled(layout, "Font size", await createFontSizeGroup(context, fontSizes, collection), true);
+    }
     const opacities = buckets.get("opacity");
-    if (opacities?.length) await addLabeled("Opacity", await createOpacityGroup(context, opacities, collection));
+    if (opacities?.length) {
+      await placeLabeled(layout, "Opacity", await createOpacityGroup(context, opacities, collection), false);
+    }
     const floats = [...buckets.get("typography-number") ?? [], ...buckets.get("number") ?? []];
-    if (floats.length) await addLabeled("Floats", await createFloatGroup(context, floats, collection));
+    if (floats.length) {
+      await placeLabeled(layout, "Floats", await createFloatGroup(context, floats, collection), false);
+    }
     for (const kind of ["string", "boolean", "text"]) {
       const group = buckets.get(kind);
       if (!group?.length) continue;
@@ -1737,89 +1889,53 @@
       for (const item of group) {
         cards.push(await createValueCard(context, item, collection, kind === "text" ? "string" : kind));
       }
-      await addLabeled(kind === "boolean" ? "Booleans" : kind === "string" ? "Strings" : "Values", await createCardGrid(cards, `${kind} tokens`));
-    }
-    return nodes;
-  }
-  async function renderVariableTree(context, node, collection, depth) {
-    const frame = createAutoFrame(node.path || collection.name, "VERTICAL");
-    frame.itemSpacing = depth === 0 ? GROUP_GAP : 16;
-    lockWidthHugHeight(frame, INNER_WIDTH);
-    if (node.name) {
-      const header = await createGroupHeader(node.name, depth);
-      frame.appendChild(header);
-      stretch(header);
-    }
-    const paletteChildren = node.children.filter(
-      (child) => isColorOnly(child) && isPaletteFamily(colorItems(child))
-    );
-    const usePaletteColumns = paletteChildren.length >= 2;
-    if (usePaletteColumns) {
-      const palettes = await createPaletteColumns(
-        context,
-        paletteChildren.map((child) => ({
-          title: paletteTitle(child.path || child.name),
-          variables: colorItems(child)
-        })),
-        collection
+      await placeLabeled(
+        layout,
+        kind === "boolean" ? "Booleans" : kind === "string" ? "Strings" : "Values",
+        await createCardGrid(cards, "Cards"),
+        true
       );
-      frame.appendChild(palettes);
-      stretch(palettes);
+    }
+  }
+  async function renderVariableTree(layout, context, node, collection, depth) {
+    if (node.name) {
+      layout.place(await createGroupHeader(node.name, depth));
+      layout.nextRow(depth === 0 ? GROUP_GAP : 16);
     }
     if (node.items.length > 0) {
-      const rendered = await renderVariableItems(context, node.items, collection);
-      for (const child of rendered) {
-        frame.appendChild(child);
-        stretch(child);
-      }
+      await renderVariableItems(layout, context, node.items, collection);
     }
     for (const child of node.children) {
-      if (usePaletteColumns && paletteChildren.includes(child)) continue;
-      const subtree = await renderVariableTree(context, child, collection, depth + 1);
-      frame.appendChild(subtree);
-      stretch(subtree);
+      await renderVariableTree(layout, context, child, collection, depth + 1);
     }
-    return frame;
   }
-  async function renderStyleTree(context, node) {
-    const frame = createAutoFrame(node.path || "Text styles", "VERTICAL");
-    frame.itemSpacing = 16;
-    lockWidthHugHeight(frame, INNER_WIDTH);
+  async function renderStyleTree(layout, context, node) {
     if (node.name) {
-      const header = await createGroupHeader(node.name, 1);
-      frame.appendChild(header);
-      stretch(header);
+      layout.place(await createGroupHeader(node.name, 1));
+      layout.nextRow(16);
     }
+    const used = /* @__PURE__ */ new Set();
     for (const style of node.items) {
-      const specimen = await createTypographySpecimen(context, style);
-      frame.appendChild(specimen);
-      stretch(specimen);
+      if (used.has(style.id)) continue;
+      const strong = node.items.find(
+        (entry) => entry.id !== style.id && isStrongStyle(entry.name) && styleVariantKey(entry.name) === styleVariantKey(style.name)
+      );
+      const pair = strong && !isStrongStyle(style.name) ? [style, strong] : [style];
+      for (const entry of pair) used.add(entry.id);
+      layout.place(await createTypographyRow(context, pair));
+      layout.nextRow(16);
     }
     for (const child of node.children) {
-      const subtree = await renderStyleTree(context, child);
-      frame.appendChild(subtree);
-      stretch(subtree);
+      await renderStyleTree(layout, context, child);
     }
-    return frame;
   }
   async function buildDocumentation(root, context, onProgress) {
     await loadChromeFonts();
     const swatchMode = (context.request.outputMode ?? "documentation") === "swatches";
+    const pad = swatchMode ? 48 : PAGE_PADDING;
     root.name = swatchMode ? "Color Swatches" : "Design System Documentation";
-    root.layoutMode = "VERTICAL";
-    root.paddingTop = swatchMode ? 48 : PAGE_PADDING;
-    root.paddingBottom = swatchMode ? 48 : PAGE_PADDING;
-    root.paddingLeft = swatchMode ? 48 : PAGE_PADDING;
-    root.paddingRight = swatchMode ? 48 : PAGE_PADDING;
-    root.itemSpacing = swatchMode ? 40 : SECTION_GAP;
-    root.clipsContent = false;
     setFill(root, swatchMode ? COLORS.surface : COLORS.canvas);
-    if (swatchMode) {
-      root.primaryAxisSizingMode = "AUTO";
-      root.counterAxisSizingMode = "AUTO";
-    } else {
-      lockWidthHugHeight(root, CONTENT_WIDTH);
-    }
+    const layout = new SectionLayout(root, pad, swatchMode ? 2400 : INNER_WIDTH);
     const selectedVariables = context.catalog.variables.filter(
       (variable) => context.request.variableIds.includes(variable.id)
     );
@@ -1831,6 +1947,7 @@
       header.itemSpacing = 6;
       header.appendChild(
         await createText({
+          name: "Title",
           characters: "Design System",
           font: FONTS.bold,
           size: 32
@@ -1838,6 +1955,7 @@
       );
       header.appendChild(
         await createText({
+          name: "Subtitle",
           characters: context.catalog.fileName,
           size: 14,
           color: COLORS.muted
@@ -1845,13 +1963,14 @@
       );
       header.appendChild(
         await createText({
+          name: "Meta",
           characters: `${selectedVariables.length} variables  \xB7  ${selectedStyles.length} text styles`,
           size: 12,
           color: COLORS.faint
         })
       );
-      root.appendChild(header);
-      stretch(header);
+      layout.place(header);
+      layout.nextRow(SECTION_GAP);
     }
     const selectedCollections = context.catalog.collections.filter(
       (collection) => selectedVariables.some((variable) => variable.collectionId === collection.id)
@@ -1862,11 +1981,8 @@
       onProgress(
         swatchMode ? `Building ${collection.name} swatches \xB7 ${index + 1}/${selectedCollections.length}` : `Documenting ${collection.name} \xB7 ${index + 1}/${selectedCollections.length}`
       );
-      const section = createAutoFrame(collection.name, "VERTICAL");
-      section.itemSpacing = swatchMode ? 28 : GROUP_GAP;
-      if (!swatchMode) lockWidthHugHeight(section, INNER_WIDTH);
       if (!swatchMode || selectedCollections.length > 1) {
-        section.appendChild(
+        layout.place(
           await createSectionHeader(
             collection.name,
             !swatchMode && collection.modes.length > 1 ? `Modes: ${collection.modes.filter(
@@ -1876,44 +1992,30 @@
             ).map((mode) => mode.name).join(", ")}` : void 0
           )
         );
+        layout.nextRow(swatchMode ? 28 : GROUP_GAP);
       }
-      const tree = swatchMode ? await createSwatchSheet(context, variables, collection) : await renderVariableTree(context, buildTree(variables), collection, 0);
-      section.appendChild(tree);
-      if (!swatchMode) stretch(tree);
-      root.appendChild(section);
-      if (!swatchMode) stretch(section);
+      if (swatchMode) {
+        await placeSwatchSheet(layout, context, variables, collection);
+      } else {
+        await renderVariableTree(layout, context, buildTree(variables), collection, 0);
+      }
+      layout.nextRow(swatchMode ? 40 : SECTION_GAP);
     }
     if (!swatchMode && selectedStyles.length > 0) {
       onProgress(`Documenting text styles \xB7 ${selectedStyles.length}`);
-      const section = createAutoFrame("Text styles", "VERTICAL");
-      section.itemSpacing = GROUP_GAP;
-      lockWidthHugHeight(section, INNER_WIDTH);
-      section.appendChild(await createSectionHeader("Typography"));
-      const tree = await renderStyleTree(context, buildTree(selectedStyles));
-      section.appendChild(tree);
-      stretch(tree);
-      root.appendChild(section);
-      stretch(section);
+      layout.place(await createSectionHeader("Typography"));
+      layout.nextRow(GROUP_GAP);
+      await renderStyleTree(layout, context, buildTree(selectedStyles));
     }
+    if (!swatchMode) {
+      layout.maxX = Math.max(layout.maxX, pad + CONTENT_WIDTH);
+    }
+    layout.finish();
   }
 
   // src/generate/refresh.ts
-  async function findExistingRoot() {
-    const storedId = figma.root.getPluginData(ROOT_ID_KEY);
-    if (storedId) {
-      const node = await figma.getNodeByIdAsync(storedId);
-      if (node && node.type === "FRAME" && !node.removed) {
-        return node;
-      }
-    }
-    const match = figma.currentPage.findOne(
-      (node) => node.type === "FRAME" && node.getPluginData(PLUGIN_DATA_KEY) === ROOT_MARKER
-    );
-    return match && match.type === "FRAME" ? match : null;
-  }
   function stampRoot(root) {
     root.setPluginData(PLUGIN_DATA_KEY, ROOT_MARKER);
-    figma.root.setPluginData(ROOT_ID_KEY, root.id);
   }
   function placeNewRoot(root) {
     const siblings = figma.currentPage.children.filter((node) => node.id !== root.id);
@@ -1926,11 +2028,6 @@
     const minY = Math.min(...siblings.map((node) => node.y));
     root.x = maxX + 80;
     root.y = minY;
-  }
-  function clearChildren(node) {
-    for (const child of [...node.children]) {
-      child.remove();
-    }
   }
 
   // src/main.ts
@@ -1959,8 +2056,7 @@
     return { collections, variables, styles };
   }
   async function sendCatalog() {
-    const existing = await findExistingRoot();
-    const catalog = await collectCatalog(Boolean(existing));
+    const catalog = await collectCatalog();
     figma.ui.postMessage({ type: "catalog", catalog });
   }
   async function generate(payload) {
@@ -1975,25 +2071,24 @@
       type: "progress",
       message: `Collecting tokens \xB7 ${total} selected`
     });
-    const existing = await findExistingRoot();
-    const catalog = await collectCatalog(Boolean(existing));
+    const catalog = await collectCatalog();
     const live = await loadLiveMaps(catalog);
     const context = {
       request: payload,
       catalog,
       ...live
     };
-    const refreshed = Boolean(existing);
-    const root = existing ?? figma.createFrame();
-    if (!existing) {
-      figma.currentPage.appendChild(root);
-      placeNewRoot(root);
-    } else {
-      clearChildren(root);
+    const root = figma.createSection();
+    figma.currentPage.appendChild(root);
+    placeNewRoot(root);
+    try {
+      await buildDocumentation(root, context, (message) => {
+        figma.ui.postMessage({ type: "progress", message });
+      });
+    } catch (error) {
+      root.remove();
+      throw error;
     }
-    await buildDocumentation(root, context, (message) => {
-      figma.ui.postMessage({ type: "progress", message });
-    });
     stampRoot(root);
     const parent = root.parent;
     if (parent && parent.type === "PAGE" && parent.id !== figma.currentPage.id) {
@@ -2002,10 +2097,8 @@
     figma.currentPage.selection = [root];
     figma.viewport.scrollAndZoomIntoView([root]);
     const swatches = payload.outputMode === "swatches";
-    figma.notify(
-      swatches ? refreshed ? "Swatches refreshed" : "Swatches generated" : refreshed ? "Documentation refreshed" : "Documentation generated"
-    );
-    figma.ui.postMessage({ type: "done", refreshed });
+    figma.notify(swatches ? "Swatches generated" : "Documentation generated");
+    figma.ui.postMessage({ type: "done", refreshed: false });
     await sendCatalog();
   }
   figma.ui.onmessage = async (message) => {

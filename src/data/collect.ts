@@ -69,7 +69,7 @@ function collectTextStyle(style: TextStyle): TextStyleInfo {
   }
 }
 
-export async function collectCatalog(hasExistingDocs: boolean): Promise<Catalog> {
+export async function collectCatalog(): Promise<Catalog> {
   const collections = (await figma.variables.getLocalVariableCollectionsAsync()).filter(
     isLocalCollection,
   )
@@ -109,6 +109,5 @@ export async function collectCatalog(hasExistingDocs: boolean): Promise<Catalog>
     collections: collectionInfos,
     variables: variableInfos,
     textStyles: styles.map(collectTextStyle),
-    hasExistingDocs,
   }
 }

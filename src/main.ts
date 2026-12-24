@@ -1,6 +1,6 @@
 import { collectCatalog } from './data/collect'
 import { buildDocumentation } from './generate/document'
-import { clearChildren, findExistingRoot, placeNewRoot, stampRoot } from './generate/refresh'
+import { placeNewRoot, stampRoot } from './generate/refresh'
 import type { GenerateContext } from './generate/context'
 import type { Catalog, GenerateRequest, UiMessage } from './shared/types'
 
@@ -35,8 +35,7 @@ async function loadLiveMaps(catalog: Catalog): Promise<Pick<GenerateContext, 'co
 }
 
 async function sendCatalog(): Promise<void> {
-  const existing = await findExistingRoot()
-  const catalog = await collectCatalog(Boolean(existing))
+  const catalog = await collectCatalog()
   figma.ui.postMessage({ type: 'catalog', catalog })
 }
 
@@ -53,8 +52,7 @@ async function generate(payload: GenerateRequest): Promise<void> {
     type: 'progress',
     message: `Collecting tokens · ${total} selected`,
   })
-  const existing = await findExistingRoot()
-  const catalog = await collectCatalog(Boolean(existing))
+  const catalog = await collectCatalog()
   const live = await loadLiveMaps(catalog)
   const context: GenerateContext = {
     request: payload,
@@ -62,18 +60,18 @@ async function generate(payload: GenerateRequest): Promise<void> {
     ...live,
   }
 
-  const refreshed = Boolean(existing)
-  const root = existing ?? figma.createFrame()
-  if (!existing) {
-    figma.currentPage.appendChild(root)
-    placeNewRoot(root)
-  } else {
-    clearChildren(root)
-  }
+  const root = figma.createSection()
+  figma.currentPage.appendChild(root)
+  placeNewRoot(root)
 
-  await buildDocumentation(root, context, (message) => {
-    figma.ui.postMessage({ type: 'progress', message })
-  })
+  try {
+    await buildDocumentation(root, context, (message) => {
+      figma.ui.postMessage({ type: 'progress', message })
+    })
+  } catch (error) {
+    root.remove()
+    throw error
+  }
 
   stampRoot(root)
   const parent = root.parent
@@ -83,16 +81,8 @@ async function generate(payload: GenerateRequest): Promise<void> {
   figma.currentPage.selection = [root]
   figma.viewport.scrollAndZoomIntoView([root])
   const swatches = payload.outputMode === 'swatches'
-  figma.notify(
-    swatches
-      ? refreshed
-        ? 'Swatches refreshed'
-        : 'Swatches generated'
-      : refreshed
-        ? 'Documentation refreshed'
-        : 'Documentation generated',
-  )
-  figma.ui.postMessage({ type: 'done', refreshed })
+  figma.notify(swatches ? 'Swatches generated' : 'Documentation generated')
+  figma.ui.postMessage({ type: 'done', refreshed: false })
   await sendCatalog()
 }
 

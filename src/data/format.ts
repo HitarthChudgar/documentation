@@ -13,7 +13,6 @@ export function toHexChannel(value: number): string {
 }
 
 export function formatHex(color: ColorValue): string {
-  if (color.a <= 0) return 'transparent'
   const hex = `#${toHexChannel(color.r)}${toHexChannel(color.g)}${toHexChannel(color.b)}`
   if (color.a < 1) {
     return `${hex}${toHexChannel(color.a)}`

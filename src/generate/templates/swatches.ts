@@ -3,15 +3,39 @@ import { compareLabels, leafName, buildTree, collectTreeItems, type TreeNode } f
 import { COLORS, FONTS } from '../constants'
 import { bindFill, setFill } from '../bind'
 import { applyMode, createAutoFrame, createText } from '../primitives'
+import type { SectionLayout } from '../layout'
 import type { GenerateContext } from '../context'
 import { selectedModes } from '../context'
 import type { CollectionInfo, VariableInfo } from '../../shared/types'
 
-const SWATCH_WIDTH = 160
-const SWATCH_HEIGHT = 156
+const SWATCH_WIDTH = 128
+const SWATCH_HEIGHT = 128
 const SWATCH_GAP = 8
 const COPY_WIDTH = 240
 const DESCRIPTION_PLACEHOLDER = 'Add a description for this color.'
+const CHECKER_PNG = new Uint8Array([
+  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 16, 0, 0, 0, 16, 8, 6, 0, 0, 0, 31, 243, 255, 97, 0, 0, 0, 32, 73, 68, 65, 84, 120, 218, 99, 248, 79, 0, 48, 48, 48, 72, 225, 197, 163, 6, 12, 11, 3, 8, 41, 32, 194, 130, 81, 3, 134, 190, 1, 0, 134, 202, 11, 31, 5, 130, 167, 217, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+])
+
+let checkerHash: string | null = null
+
+function checkerImageHash(): string {
+  if (!checkerHash) checkerHash = figma.createImage(CHECKER_PNG).hash
+  return checkerHash
+}
+
+function checkerPaint(): ImagePaint {
+  return {
+    type: 'IMAGE',
+    imageHash: checkerImageHash(),
+    scaleMode: 'TILE',
+    scalingFactor: 1,
+  }
+}
+
+function isAlphaColor(color: { a: number }): boolean {
+  return color.a < 1
+}
 
 function shadeSort(a: VariableInfo, b: VariableInfo): number {
   return compareLabels(leafName(a.name), leafName(b.name))
@@ -74,6 +98,7 @@ async function createCopy(title: string): Promise<FrameNode> {
   copy.primaryAxisSizingMode = 'AUTO'
   copy.appendChild(
     await createText({
+      name: 'Name',
       characters: title,
       font: FONTS.semibold,
       size: 16,
@@ -102,7 +127,7 @@ async function createSwatchCard(
   const variable = context.variables.get(info.id)
   const collection = context.collections.get(info.collectionId)
   const color = info.valuesByMode[modeId]?.color ?? { r: 0.85, g: 0.85, b: 0.85, a: 1 }
-  const card = createAutoFrame(info.name, 'VERTICAL')
+  const card = createAutoFrame('Card', 'VERTICAL')
   card.itemSpacing = 8
 
   const swatch = figma.createFrame()
@@ -113,13 +138,26 @@ async function createSwatchCard(
   swatch.strokes = [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 }, opacity: 0.08 }]
   swatch.strokeWeight = 1
   swatch.strokeAlign = 'INSIDE'
-  setFill(swatch, color)
   if (collection) applyMode(swatch, collection, modeId)
-  if (variable) bindFill(swatch, variable, color)
+  if (isAlphaColor(color)) {
+    const colorPaint = variable
+      ? figma.variables.setBoundVariableForPaint(
+          { type: 'SOLID', color: { r: color.r, g: color.g, b: color.b }, opacity: color.a },
+          'color',
+          variable,
+        )
+      : { type: 'SOLID' as const, color: { r: color.r, g: color.g, b: color.b }, opacity: color.a }
+    swatch.fills = [checkerPaint(), colorPaint]
+  } else if (variable) {
+    bindFill(swatch, variable, color)
+  } else {
+    setFill(swatch, color)
+  }
   card.appendChild(swatch)
 
   card.appendChild(
     await createText({
+      name: 'Label',
       characters: label,
       font: FONTS.medium,
       size: 12,
@@ -127,6 +165,7 @@ async function createSwatchCard(
   )
   card.appendChild(
     await createText({
+      name: 'Value',
       characters: modeHex(info, modeId),
       size: 11,
       color: COLORS.faint,
@@ -136,7 +175,7 @@ async function createSwatchCard(
 }
 
 async function createEmptyCard(label: string): Promise<FrameNode> {
-  const card = createAutoFrame('Empty', 'VERTICAL')
+  const card = createAutoFrame('Card', 'VERTICAL')
   card.itemSpacing = 8
   const swatch = figma.createFrame()
   swatch.name = 'Swatch'
@@ -149,6 +188,7 @@ async function createEmptyCard(label: string): Promise<FrameNode> {
   card.appendChild(swatch)
   card.appendChild(
     await createText({
+      name: 'Label',
       characters: label,
       font: FONTS.medium,
       size: 12,
@@ -158,62 +198,62 @@ async function createEmptyCard(label: string): Promise<FrameNode> {
   return card
 }
 
-async function createScaleRow(
+async function placeScaleRow(
+  layout: SectionLayout,
   context: GenerateContext,
   title: string,
   variables: VariableInfo[],
   steps: string[],
   modeId: string,
-): Promise<FrameNode> {
+): Promise<void> {
   const byStep = new Map(variables.map((variable) => [leafName(variable.name), variable]))
-  const row = createAutoFrame(title, 'HORIZONTAL')
-  row.itemSpacing = 32
-  row.counterAxisAlignItems = 'MIN'
-  row.appendChild(await createCopy(title))
-
-  const swatches = createAutoFrame('Swatches', 'HORIZONTAL')
-  swatches.itemSpacing = SWATCH_GAP
+  const copy = layout.place(await createCopy(title))
+  let x = layout.pad + COPY_WIDTH + 32
+  const y = copy.y
   for (const step of steps) {
     const variable = byStep.get(step)
-    swatches.appendChild(
-      variable
-        ? await createSwatchCard(context, variable, modeId, step)
-        : await createEmptyCard(step),
-    )
+    const card = variable
+      ? await createSwatchCard(context, variable, modeId, step)
+      : await createEmptyCard(step)
+    const placed = layout.placeAt(card, x, y)
+    x = placed.x + placed.width + SWATCH_GAP
   }
-  row.appendChild(swatches)
-  return row
+  layout.nextRow(28)
 }
 
-async function createLooseSwatches(
+async function placeLooseSwatches(
+  layout: SectionLayout,
   context: GenerateContext,
   title: string,
   variables: VariableInfo[],
   collection: CollectionInfo,
-): Promise<FrameNode> {
+): Promise<void> {
   const modes = selectedModes(context, collection)
-  const family = createAutoFrame(title, 'VERTICAL')
-  family.itemSpacing = 28
 
   for (const mode of modes) {
     const rowTitle = modes.length > 1 ? `${displayTitle(title)} (${mode.name.toLowerCase()} mode)` : displayTitle(title)
-    const row = createAutoFrame(rowTitle, 'HORIZONTAL')
-    row.itemSpacing = 32
-    row.counterAxisAlignItems = 'MIN'
-    row.appendChild(await createCopy(rowTitle))
-
-    const swatches = createAutoFrame('Swatches', 'HORIZONTAL')
-    swatches.itemSpacing = SWATCH_GAP
-    swatches.layoutWrap = 'WRAP'
-    swatches.counterAxisSpacing = 16
+    const copy = layout.place(await createCopy(rowTitle))
+    const cards: FrameNode[] = []
     for (const variable of variables) {
-      swatches.appendChild(await createSwatchCard(context, variable, mode.id, leafName(variable.name)))
+      cards.push(await createSwatchCard(context, variable, mode.id, leafName(variable.name)))
     }
-    row.appendChild(swatches)
-    family.appendChild(row)
+    const startX = layout.pad + COPY_WIDTH + 32
+    let x = startX
+    let y = copy.y
+    let rowHeight = copy.height
+    const right = layout.pad + Math.max(layout.contentWidth, COPY_WIDTH + 32 + SWATCH_WIDTH)
+    for (const card of cards) {
+      if (x > startX && x + card.width > right) {
+        y += rowHeight + 16
+        x = startX
+        rowHeight = 0
+      }
+      const placed = layout.placeAt(card, x, y)
+      x = placed.x + placed.width + SWATCH_GAP
+      rowHeight = Math.max(rowHeight, placed.height)
+    }
+    layout.nextRow(28)
   }
-
-  return family
 }
 
 function rowTitle(
@@ -230,33 +270,28 @@ function rowTitle(
   return family
 }
 
-async function createFamilyBlock(
+async function placeFamilyBlock(
+  layout: SectionLayout,
   context: GenerateContext,
   title: string,
   rows: Array<{ label: string; variables: VariableInfo[]; collection: CollectionInfo; modeId: string }>,
   familyNodeCount: number,
   modeCount: number,
-): Promise<FrameNode> {
-  const family = createAutoFrame(title, 'VERTICAL')
-  family.itemSpacing = 28
-
+): Promise<void> {
   const steps = [...new Set(rows.flatMap((row) => row.variables.map((variable) => leafName(variable.name))))].sort(
     compareLabels,
   )
 
   for (const row of rows) {
-    family.appendChild(
-      await createScaleRow(
-        context,
-        rowTitle(title, row.label, familyNodeCount, modeCount),
-        row.variables,
-        steps,
-        row.modeId,
-      ),
+    await placeScaleRow(
+      layout,
+      context,
+      rowTitle(title, row.label, familyNodeCount, modeCount),
+      row.variables,
+      steps,
+      row.modeId,
     )
   }
-
-  return family
 }
 
 interface FamilySpec {
@@ -316,14 +351,12 @@ function collectFamilies(node: TreeNode<VariableInfo>, families: FamilySpec[], l
   }
 }
 
-export async function createSwatchSheet(
+export async function placeSwatchSheet(
+  layout: SectionLayout,
   context: GenerateContext,
   variables: VariableInfo[],
   collection: CollectionInfo,
-): Promise<FrameNode> {
-  const sheet = createAutoFrame(`${collection.name} swatches`, 'VERTICAL')
-  sheet.itemSpacing = 36
-
+): Promise<void> {
   const tree = buildTree(variables.filter((variable) => variable.resolvedType === 'COLOR'))
   const modes = selectedModes(context, collection)
   const families: FamilySpec[] = []
@@ -355,12 +388,11 @@ export async function createSwatchSheet(
       }
     }
     if (rows.length === 0) continue
-    sheet.appendChild(await createFamilyBlock(context, family.title, rows, family.nodes.length, modes.length))
+    await placeFamilyBlock(layout, context, family.title, rows, family.nodes.length, modes.length)
+    layout.nextRow(8)
   }
 
   if (leftovers.length > 0) {
-    sheet.appendChild(await createLooseSwatches(context, families.length > 0 ? 'Other colors' : collection.name, leftovers, collection))
+    await placeLooseSwatches(layout, context, families.length > 0 ? 'Other colors' : collection.name, leftovers, collection)
   }
-
-  return sheet
 }

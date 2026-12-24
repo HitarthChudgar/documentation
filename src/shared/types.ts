@@ -83,7 +83,6 @@ export interface Catalog {
   collections: CollectionInfo[]
   variables: VariableInfo[]
   textStyles: TextStyleInfo[]
-  hasExistingDocs: boolean
 }
 
 export type OutputMode = 'documentation' | 'swatches'

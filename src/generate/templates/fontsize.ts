@@ -24,7 +24,7 @@ export async function createFontSizeCard(
   const value = mode ? info.valuesByMode[mode.id] : undefined
   const size = Math.max(10, value?.number ?? 16)
 
-  const card = createAutoFrame(info.name, 'VERTICAL')
+  const card = createAutoFrame('Card', 'VERTICAL')
   card.itemSpacing = 16
   card.paddingTop = 20
   card.paddingBottom = 16
@@ -35,7 +35,6 @@ export async function createFontSizeCard(
   if (collection && mode) applyMode(card, collection, mode.id)
 
   const specimen = figma.createText()
-  specimen.name = 'Aa'
   const font = await loadFont(FONTS.regular)
   specimen.fontName = font
   specimen.fontSize = size
@@ -49,6 +48,8 @@ export async function createFontSizeCard(
       // Keep the resolved size if binding is unavailable.
     }
   }
+  specimen.name = 'Specimen'
+  specimen.autoRename = false
   card.appendChild(specimen)
 
   const meta = createAutoFrame('Meta', 'HORIZONTAL')
@@ -57,6 +58,7 @@ export async function createFontSizeCard(
   lockWidthHugHeight(meta, width - 40)
 
   const name = await createText({
+    name: 'Name',
     characters: info.name,
     font: FONTS.medium,
     size: 12,
@@ -67,6 +69,7 @@ export async function createFontSizeCard(
 
   meta.appendChild(
     await createText({
+      name: 'Value',
       characters: value?.number === undefined ? '—' : formatRem(value.number),
       size: 12,
       color: COLORS.accent,
@@ -75,6 +78,7 @@ export async function createFontSizeCard(
   )
   meta.appendChild(
     await createText({
+      name: 'Alias',
       characters: value?.aliasName
         ? formatAlias(value.aliasName)
         : value?.number === undefined
@@ -87,6 +91,7 @@ export async function createFontSizeCard(
   )
   meta.appendChild(
     await createText({
+      name: 'Label',
       characters: value?.number === undefined ? '—' : formatPx(value.number),
       size: 12,
       color: COLORS.faint,
@@ -100,6 +105,7 @@ export async function createFontSizeCard(
     for (const extra of modes.slice(1)) {
       const extraValue = info.valuesByMode[extra.id]
       const line = await createText({
+        name: 'Value',
         characters: `${extra.name}: ${extraValue?.number === undefined ? '—' : `${formatRem(extraValue.number)} · ${formatPx(extraValue.number)}`}`,
         size: 11,
         color: COLORS.muted,

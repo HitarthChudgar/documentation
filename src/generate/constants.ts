@@ -1,6 +1,5 @@
 export const PLUGIN_DATA_KEY = 'ds-docs'
 export const ROOT_MARKER = 'root'
-export const ROOT_ID_KEY = 'ds-docs-root-id'
 export const CONTENT_WIDTH = 1200
 export const PAGE_PADDING = 56
 export const INNER_WIDTH = CONTENT_WIDTH - PAGE_PADDING * 2
@@ -21,6 +20,9 @@ export const COLORS = {
   track: { r: 0.925, g: 0.933, b: 0.933, a: 1 },
   accent: { r: 0.184, g: 0.435, b: 0.451, a: 1 },
   checker: { r: 0.91, g: 0.918, b: 0.918, a: 1 },
+  space: { r: 0.925, g: 0.176, b: 0.659, a: 1 },
+  radius: { r: 0.976, g: 0.620, b: 0.216, a: 1 },
+  grid: { r: 0.965, g: 0.910, b: 0.925, a: 1 },
 } as const
 
 export const FONTS = {

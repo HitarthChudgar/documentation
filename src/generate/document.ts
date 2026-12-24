@@ -1,28 +1,25 @@
-import { buildTree, collectTreeItems, type TreeNode } from '../data/hierarchy'
+import { buildTree, type TreeNode } from '../data/hierarchy'
 import { COLORS, CONTENT_WIDTH, FONTS, GROUP_GAP, INNER_WIDTH, PAGE_PADDING, SECTION_GAP } from './constants'
 import { setFill } from './bind'
-import { createAutoFrame, createText, lockWidthHugHeight, stretch } from './primitives'
+import { createAutoFrame, createText } from './primitives'
+import { SectionLayout, takeChildren } from './layout'
 import { loadChromeFonts } from './fonts'
 import { visualizationFor, type GenerateContext } from './context'
-import {
-  createColorGroup,
-  createPaletteColumns,
-  isPaletteFamily,
-  paletteTitle,
-} from './templates/color'
-import { createTypographySpecimen } from './templates/typography'
+import { createColorGroup } from './templates/color'
+import { createTypographyRow, isStrongStyle, styleVariantKey } from './templates/typography'
 import { createSpacingGroup } from './templates/spacing'
 import { createRadiusGroup } from './templates/radius'
 import { createFontSizeGroup } from './templates/fontsize'
 import { createCardGrid, createFloatGroup, createOpacityGroup, createValueCard } from './templates/other'
-import { createSwatchSheet } from './templates/swatches'
+import { placeSwatchSheet } from './templates/swatches'
 import type { CollectionInfo, TextStyleInfo, VariableInfo, Visualization } from '../shared/types'
 
 async function createSectionHeader(title: string, subtitle?: string): Promise<FrameNode> {
-  const header = createAutoFrame(title, 'VERTICAL')
+  const header = createAutoFrame('Header', 'VERTICAL')
   header.itemSpacing = 6
   header.appendChild(
     await createText({
+      name: 'Title',
       characters: title,
       font: FONTS.semibold,
       size: 22,
@@ -31,6 +28,7 @@ async function createSectionHeader(title: string, subtitle?: string): Promise<Fr
   if (subtitle) {
     header.appendChild(
       await createText({
+        name: 'Subtitle',
         characters: subtitle,
         size: 13,
         color: COLORS.muted,
@@ -43,6 +41,7 @@ async function createSectionHeader(title: string, subtitle?: string): Promise<Fr
 
 async function createGroupHeader(title: string, depth: number): Promise<TextNode> {
   return createText({
+    name: 'Title',
     characters: title,
     font: FONTS.medium,
     size: depth <= 1 ? 14 : 12,
@@ -52,6 +51,7 @@ async function createGroupHeader(title: string, depth: number): Promise<TextNode
 
 async function createTypeLabel(title: string): Promise<TextNode> {
   return createText({
+    name: 'Label',
     characters: title,
     font: FONTS.medium,
     size: 11,
@@ -59,20 +59,26 @@ async function createTypeLabel(title: string): Promise<TextNode> {
   })
 }
 
-function colorItems(node: TreeNode<VariableInfo>): VariableInfo[] {
-  return collectTreeItems(node).filter((item) => item.resolvedType === 'COLOR')
-}
-
-function isColorOnly(node: TreeNode<VariableInfo>): boolean {
-  const items = collectTreeItems(node)
-  return items.length > 0 && items.every((item) => item.resolvedType === 'COLOR')
+async function placeLabeled(
+  layout: SectionLayout,
+  title: string,
+  group: FrameNode,
+  wrap: boolean,
+): Promise<void> {
+  const nodes = takeChildren(group)
+  layout.place(await createTypeLabel(title))
+  layout.nextRow(8)
+  if (wrap) layout.placeWrap(nodes, 8, 8)
+  else layout.placeStack(nodes, 8)
+  group.remove()
 }
 
 async function renderVariableItems(
+  layout: SectionLayout,
   context: GenerateContext,
   items: VariableInfo[],
   collection: CollectionInfo,
-): Promise<FrameNode[]> {
+): Promise<void> {
   const buckets = new Map<Visualization, VariableInfo[]>()
   for (const item of items) {
     const kind = visualizationFor(context, item.id, item.inferredKind)
@@ -81,37 +87,35 @@ async function renderVariableItems(
     buckets.set(kind, list)
   }
 
-  const nodes: FrameNode[] = []
-
-  async function addLabeled(title: string, node: FrameNode): Promise<void> {
-    const wrap = createAutoFrame(title, 'VERTICAL')
-    wrap.itemSpacing = 8
-    lockWidthHugHeight(wrap, INNER_WIDTH)
-    const label = await createTypeLabel(title)
-    wrap.appendChild(label)
-    stretch(label)
-    wrap.appendChild(node)
-    stretch(node)
-    nodes.push(wrap)
+  const colors = buckets.get('color')
+  if (colors?.length) {
+    await placeLabeled(layout, 'Colors', await createColorGroup(context, colors, collection), true)
   }
 
-  const colors = buckets.get('color')
-  if (colors?.length) await addLabeled('Colors', await createColorGroup(context, colors, collection))
-
   const radii = buckets.get('radius')
-  if (radii?.length) await addLabeled('Radius', await createRadiusGroup(context, radii, collection))
+  if (radii?.length) {
+    await placeLabeled(layout, 'Radius', await createRadiusGroup(context, radii, collection), false)
+  }
 
   const spacing = buckets.get('spacing')
-  if (spacing?.length) await addLabeled('Spacing', await createSpacingGroup(context, spacing, collection))
+  if (spacing?.length) {
+    await placeLabeled(layout, 'Spacing', await createSpacingGroup(context, spacing, collection), false)
+  }
 
   const fontSizes = buckets.get('font-size')
-  if (fontSizes?.length) await addLabeled('Font size', await createFontSizeGroup(context, fontSizes, collection))
+  if (fontSizes?.length) {
+    await placeLabeled(layout, 'Font size', await createFontSizeGroup(context, fontSizes, collection), true)
+  }
 
   const opacities = buckets.get('opacity')
-  if (opacities?.length) await addLabeled('Opacity', await createOpacityGroup(context, opacities, collection))
+  if (opacities?.length) {
+    await placeLabeled(layout, 'Opacity', await createOpacityGroup(context, opacities, collection), false)
+  }
 
   const floats = [...(buckets.get('typography-number') ?? []), ...(buckets.get('number') ?? [])]
-  if (floats.length) await addLabeled('Floats', await createFloatGroup(context, floats, collection))
+  if (floats.length) {
+    await placeLabeled(layout, 'Floats', await createFloatGroup(context, floats, collection), false)
+  }
 
   for (const kind of ['string', 'boolean', 'text'] as const) {
     const group = buckets.get(kind)
@@ -120,116 +124,80 @@ async function renderVariableItems(
     for (const item of group) {
       cards.push(await createValueCard(context, item, collection, kind === 'text' ? 'string' : kind))
     }
-    await addLabeled(kind === 'boolean' ? 'Booleans' : kind === 'string' ? 'Strings' : 'Values', await createCardGrid(cards, `${kind} tokens`))
+    await placeLabeled(
+      layout,
+      kind === 'boolean' ? 'Booleans' : kind === 'string' ? 'Strings' : 'Values',
+      await createCardGrid(cards, 'Cards'),
+      true,
+    )
   }
-
-  return nodes
 }
 
 async function renderVariableTree(
+  layout: SectionLayout,
   context: GenerateContext,
   node: TreeNode<VariableInfo>,
   collection: CollectionInfo,
   depth: number,
-): Promise<FrameNode> {
-  const frame = createAutoFrame(node.path || collection.name, 'VERTICAL')
-  frame.itemSpacing = depth === 0 ? GROUP_GAP : 16
-  lockWidthHugHeight(frame, INNER_WIDTH)
-
+): Promise<void> {
   if (node.name) {
-    const header = await createGroupHeader(node.name, depth)
-    frame.appendChild(header)
-    stretch(header)
-  }
-
-  const paletteChildren = node.children.filter(
-    (child) => isColorOnly(child) && isPaletteFamily(colorItems(child)),
-  )
-  const usePaletteColumns = paletteChildren.length >= 2
-  if (usePaletteColumns) {
-    const palettes = await createPaletteColumns(
-      context,
-      paletteChildren.map((child) => ({
-        title: paletteTitle(child.path || child.name),
-        variables: colorItems(child),
-      })),
-      collection,
-    )
-    frame.appendChild(palettes)
-    stretch(palettes)
+    layout.place(await createGroupHeader(node.name, depth))
+    layout.nextRow(depth === 0 ? GROUP_GAP : 16)
   }
 
   if (node.items.length > 0) {
-    const rendered = await renderVariableItems(context, node.items, collection)
-    for (const child of rendered) {
-      frame.appendChild(child)
-      stretch(child)
-    }
+    await renderVariableItems(layout, context, node.items, collection)
   }
 
   for (const child of node.children) {
-    if (usePaletteColumns && paletteChildren.includes(child)) continue
-    const subtree = await renderVariableTree(context, child, collection, depth + 1)
-    frame.appendChild(subtree)
-    stretch(subtree)
+    await renderVariableTree(layout, context, child, collection, depth + 1)
   }
-
-  return frame
 }
 
 async function renderStyleTree(
+  layout: SectionLayout,
   context: GenerateContext,
   node: TreeNode<TextStyleInfo>,
-): Promise<FrameNode> {
-  const frame = createAutoFrame(node.path || 'Text styles', 'VERTICAL')
-  frame.itemSpacing = 16
-  lockWidthHugHeight(frame, INNER_WIDTH)
-
+): Promise<void> {
   if (node.name) {
-    const header = await createGroupHeader(node.name, 1)
-    frame.appendChild(header)
-    stretch(header)
+    layout.place(await createGroupHeader(node.name, 1))
+    layout.nextRow(16)
   }
 
+  const used = new Set<string>()
   for (const style of node.items) {
-    const specimen = await createTypographySpecimen(context, style)
-    frame.appendChild(specimen)
-    stretch(specimen)
+    if (used.has(style.id)) continue
+    const strong = node.items.find(
+      (entry) =>
+        entry.id !== style.id &&
+        isStrongStyle(entry.name) &&
+        styleVariantKey(entry.name) === styleVariantKey(style.name),
+    )
+    const pair = strong && !isStrongStyle(style.name) ? [style, strong] : [style]
+    for (const entry of pair) used.add(entry.id)
+    layout.place(await createTypographyRow(context, pair))
+    layout.nextRow(16)
   }
 
   for (const child of node.children) {
-    const subtree = await renderStyleTree(context, child)
-    frame.appendChild(subtree)
-    stretch(subtree)
+    await renderStyleTree(layout, context, child)
   }
-
-  return frame
 }
 
 export async function buildDocumentation(
-  root: FrameNode,
+  root: SectionNode,
   context: GenerateContext,
   onProgress: (message: string) => void,
 ): Promise<void> {
   await loadChromeFonts()
 
   const swatchMode = (context.request.outputMode ?? 'documentation') === 'swatches'
+  const pad = swatchMode ? 48 : PAGE_PADDING
 
   root.name = swatchMode ? 'Color Swatches' : 'Design System Documentation'
-  root.layoutMode = 'VERTICAL'
-  root.paddingTop = swatchMode ? 48 : PAGE_PADDING
-  root.paddingBottom = swatchMode ? 48 : PAGE_PADDING
-  root.paddingLeft = swatchMode ? 48 : PAGE_PADDING
-  root.paddingRight = swatchMode ? 48 : PAGE_PADDING
-  root.itemSpacing = swatchMode ? 40 : SECTION_GAP
-  root.clipsContent = false
   setFill(root, swatchMode ? COLORS.surface : COLORS.canvas)
-  if (swatchMode) {
-    root.primaryAxisSizingMode = 'AUTO'
-    root.counterAxisSizingMode = 'AUTO'
-  } else {
-    lockWidthHugHeight(root, CONTENT_WIDTH)
-  }
+
+  const layout = new SectionLayout(root, pad, swatchMode ? 2400 : INNER_WIDTH)
 
   const selectedVariables = context.catalog.variables.filter((variable) =>
     context.request.variableIds.includes(variable.id),
@@ -242,6 +210,7 @@ export async function buildDocumentation(
     header.itemSpacing = 6
     header.appendChild(
       await createText({
+        name: 'Title',
         characters: 'Design System',
         font: FONTS.bold,
         size: 32,
@@ -249,6 +218,7 @@ export async function buildDocumentation(
     )
     header.appendChild(
       await createText({
+        name: 'Subtitle',
         characters: context.catalog.fileName,
         size: 14,
         color: COLORS.muted,
@@ -256,13 +226,14 @@ export async function buildDocumentation(
     )
     header.appendChild(
       await createText({
+        name: 'Meta',
         characters: `${selectedVariables.length} variables  ·  ${selectedStyles.length} text styles`,
         size: 12,
         color: COLORS.faint,
       }),
     )
-    root.appendChild(header)
-    stretch(header)
+    layout.place(header)
+    layout.nextRow(SECTION_GAP)
   }
 
   const selectedCollections = context.catalog.collections.filter((collection) =>
@@ -277,11 +248,8 @@ export async function buildDocumentation(
         ? `Building ${collection.name} swatches · ${index + 1}/${selectedCollections.length}`
         : `Documenting ${collection.name} · ${index + 1}/${selectedCollections.length}`,
     )
-    const section = createAutoFrame(collection.name, 'VERTICAL')
-    section.itemSpacing = swatchMode ? 28 : GROUP_GAP
-    if (!swatchMode) lockWidthHugHeight(section, INNER_WIDTH)
     if (!swatchMode || selectedCollections.length > 1) {
-      section.appendChild(
+      layout.place(
         await createSectionHeader(
           collection.name,
           !swatchMode && collection.modes.length > 1
@@ -296,26 +264,25 @@ export async function buildDocumentation(
             : undefined,
         ),
       )
+      layout.nextRow(swatchMode ? 28 : GROUP_GAP)
     }
-    const tree = swatchMode
-      ? await createSwatchSheet(context, variables, collection)
-      : await renderVariableTree(context, buildTree(variables), collection, 0)
-    section.appendChild(tree)
-    if (!swatchMode) stretch(tree)
-    root.appendChild(section)
-    if (!swatchMode) stretch(section)
+    if (swatchMode) {
+      await placeSwatchSheet(layout, context, variables, collection)
+    } else {
+      await renderVariableTree(layout, context, buildTree(variables), collection, 0)
+    }
+    layout.nextRow(swatchMode ? 40 : SECTION_GAP)
   }
 
   if (!swatchMode && selectedStyles.length > 0) {
     onProgress(`Documenting text styles · ${selectedStyles.length}`)
-    const section = createAutoFrame('Text styles', 'VERTICAL')
-    section.itemSpacing = GROUP_GAP
-    lockWidthHugHeight(section, INNER_WIDTH)
-    section.appendChild(await createSectionHeader('Typography'))
-    const tree = await renderStyleTree(context, buildTree(selectedStyles))
-    section.appendChild(tree)
-    stretch(tree)
-    root.appendChild(section)
-    stretch(section)
+    layout.place(await createSectionHeader('Typography'))
+    layout.nextRow(GROUP_GAP)
+    await renderStyleTree(layout, context, buildTree(selectedStyles))
   }
+
+  if (!swatchMode) {
+    layout.maxX = Math.max(layout.maxX, pad + CONTENT_WIDTH)
+  }
+  layout.finish()
 }

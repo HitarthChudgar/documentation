@@ -1,207 +1,92 @@
-import { formatAlias, formatHex, isShadeLabel } from '../../data/format'
-import { compareLabels, leafName, splitName } from '../../data/hierarchy'
-import { COLORS, FONTS, INNER_WIDTH, ROW_GAP } from '../constants'
+import { compareLabels } from '../../data/hierarchy'
+import { COLORS, INNER_WIDTH } from '../constants'
 import { bindFill, setFill } from '../bind'
-import { createRow, createStack } from '../chrome'
-import { applyMode, createAutoFrame, createRect, createText, grow, lockWidthHugHeight, stretch } from '../primitives'
+import { applyMode, createAutoFrame, createText, lockWidthHugHeight } from '../primitives'
 import type { GenerateContext } from '../context'
 import { selectedModes } from '../context'
 import type { CollectionInfo, VariableInfo } from '../../shared/types'
 
-const SWATCH_WIDTH = 128
-const SWATCH_HEIGHT = 40
-const HEX_WIDTH = 108
-const NAME_WIDTH = 260
+const CHIP_SWATCH = 20
 
 function colorOf(info: VariableInfo, modeId: string) {
   return info.valuesByMode[modeId]?.color ?? { r: 0.85, g: 0.85, b: 0.85, a: 1 }
 }
 
-async function createBoundSwatch(
+function createDroplet(): VectorNode {
+  const icon = figma.createVector()
+  icon.name = 'Icon'
+  icon.resize(12, 14)
+  icon.vectorPaths = [
+    {
+      windingRule: 'NONZERO',
+      data: 'M 6 0 C 6 0 0 7.1 0 9.3 C 0 12.5 2.7 14 6 14 C 9.3 14 12 12.5 12 9.3 C 12 7.1 6 0 6 0 Z',
+    },
+  ]
+  icon.fills = [{ type: 'SOLID', color: { r: 0.72, g: 0.72, b: 0.72 } }]
+  icon.strokes = []
+  return icon
+}
+
+async function createModeSwatch(
   context: GenerateContext,
   info: VariableInfo,
   collectionInfo: CollectionInfo,
   modeId: string,
-  width: number,
-  height: number,
-  radius = 6,
 ): Promise<FrameNode> {
   const variable = context.variables.get(info.id)
   const collection = context.collections.get(info.collectionId)
   const color = colorOf(info, modeId)
-  const frame = figma.createFrame()
-  frame.name = 'Swatch'
-  frame.resize(width, height)
-  frame.cornerRadius = radius
-  frame.clipsContent = true
-  setFill(frame, COLORS.checker)
-  frame.strokes = [{ type: 'SOLID', color: { r: COLORS.line.r, g: COLORS.line.g, b: COLORS.line.b } }]
-  frame.strokeWeight = 1
-  frame.strokeAlign = 'INSIDE'
-  if (collection) applyMode(frame, collection, modeId)
-
-  const fill = createRect('Fill', width, height, color)
-  if (variable) bindFill(fill, variable, color)
-  frame.appendChild(fill)
-  return frame
+  const swatch = figma.createFrame()
+  swatch.name = 'Swatch'
+  swatch.resize(CHIP_SWATCH, CHIP_SWATCH)
+  swatch.cornerRadius = 4
+  swatch.clipsContent = true
+  swatch.strokes = [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 }, opacity: 0.08 }]
+  swatch.strokeWeight = 1
+  swatch.strokeAlign = 'INSIDE'
+  setFill(swatch, color)
+  if (collection) applyMode(swatch, collection, modeId)
+  if (variable) bindFill(swatch, variable, color)
+  return swatch
 }
 
-function looksLikePalette(variables: VariableInfo[]): boolean {
-  if (variables.length < 4) return false
-  const shades = variables.filter((variable) => isShadeLabel(leafName(variable.name)))
-  return shades.length >= Math.ceil(variables.length * 0.6)
-}
-
-function shadeSort(a: VariableInfo, b: VariableInfo): number {
-  return compareLabels(leafName(a.name), leafName(b.name))
-}
-
-async function createPaletteCell(
-  context: GenerateContext,
-  info: VariableInfo,
-  collectionInfo: CollectionInfo,
-  width: number,
-): Promise<FrameNode> {
-  const modes = selectedModes(context, collectionInfo)
-  const mode = modes[0]
-  const cell = createStack(info.name, width, 6)
-
-  const swatch = await createBoundSwatch(
-    context,
-    info,
-    collectionInfo,
-    mode?.id ?? collectionInfo.defaultModeId,
-    width,
-    56,
-    4,
-  )
-  cell.appendChild(swatch)
-  stretch(swatch)
-
-  const value = mode ? info.valuesByMode[mode.id] : undefined
-  const name = await createText({
-    characters: leafName(info.name),
-    font: FONTS.medium,
-    size: 10,
-    width,
-  })
-  cell.appendChild(name)
-  stretch(name)
-
-  const hex = await createText({
-    characters: value?.color ? formatHex(value.color) : 'Unresolved',
-    size: 10,
-    color: COLORS.muted,
-    width,
-  })
-  cell.appendChild(hex)
-  stretch(hex)
-
-  if (value?.aliasName) {
-    const alias = await createText({
-      characters: formatAlias(value.aliasName),
-      size: 9,
-      color: COLORS.faint,
-      width,
-    })
-    cell.appendChild(alias)
-    stretch(alias)
-  }
-  return cell
-}
-
-export async function createPaletteGroup(
-  context: GenerateContext,
-  variables: VariableInfo[],
-  collectionInfo: CollectionInfo,
-): Promise<FrameNode> {
-  const sorted = [...variables].sort(shadeSort)
-  const columns = Math.min(sorted.length, 10)
-  const gap = 8
-  const cellWidth = Math.floor((INNER_WIDTH - gap * (columns - 1)) / columns)
-  const group = createAutoFrame('Palette', 'HORIZONTAL')
-  group.itemSpacing = gap
-  group.layoutWrap = 'WRAP'
-  group.counterAxisSpacing = 16
-  lockWidthHugHeight(group, INNER_WIDTH)
-
-  for (const variable of sorted) {
-    group.appendChild(await createPaletteCell(context, variable, collectionInfo, cellWidth))
-  }
-  return group
-}
-
-export async function createSemanticColorRow(
+export async function createColorChip(
   context: GenerateContext,
   info: VariableInfo,
   collectionInfo: CollectionInfo,
 ): Promise<FrameNode> {
   const modes = selectedModes(context, collectionInfo)
-  const row = createRow(info.name, INNER_WIDTH)
-  const primary = modes[0]
-  const value = primary ? info.valuesByMode[primary.id] : undefined
+  const chip = createAutoFrame('Chip', 'HORIZONTAL')
+  chip.itemSpacing = 8
+  chip.counterAxisAlignItems = 'CENTER'
+  chip.paddingTop = 8
+  chip.paddingBottom = 8
+  chip.paddingLeft = 10
+  chip.paddingRight = 10
+  chip.cornerRadius = 8
+  chip.fills = [{ type: 'SOLID', color: { r: COLORS.surface.r, g: COLORS.surface.g, b: COLORS.surface.b } }]
+  chip.strokes = [{ type: 'SOLID', color: { r: COLORS.line.r, g: COLORS.line.g, b: COLORS.line.b } }]
+  chip.strokeWeight = 1
+  chip.strokeAlign = 'INSIDE'
 
-  if (modes.length <= 1) {
-    row.appendChild(
-      await createBoundSwatch(
-        context,
-        info,
-        collectionInfo,
-        primary?.id ?? collectionInfo.defaultModeId,
-        SWATCH_WIDTH,
-        SWATCH_HEIGHT,
-        6,
-      ),
-    )
-  } else {
-    const swatches = createAutoFrame('Modes', 'HORIZONTAL')
-    swatches.itemSpacing = 8
-    swatches.counterAxisAlignItems = 'CENTER'
-    for (const mode of modes) {
-      const column = createAutoFrame(mode.name, 'VERTICAL')
-      column.itemSpacing = 4
-      column.counterAxisAlignItems = 'CENTER'
-      column.appendChild(await createBoundSwatch(context, info, collectionInfo, mode.id, 72, 36, 6))
-      column.appendChild(
-        await createText({
-          characters: mode.name,
-          size: 10,
-          color: COLORS.faint,
-        }),
-      )
-      swatches.appendChild(column)
-    }
-    row.appendChild(swatches)
-  }
-
-  row.appendChild(
+  chip.appendChild(createDroplet())
+  chip.appendChild(
     await createText({
-      characters: value?.color ? formatHex(value.color) : 'Unresolved',
-      font: FONTS.medium,
+      name: 'Name',
+      characters: info.name,
       size: 12,
-      color: COLORS.accent,
-      width: HEX_WIDTH,
+      color: COLORS.muted,
     }),
   )
 
-  const name = await createText({
-    characters: info.name,
-    font: FONTS.medium,
-    size: 12,
-    width: NAME_WIDTH,
-  })
-  row.appendChild(name)
-
-  const alias = await createText({
-    characters: value?.aliasName ? formatAlias(value.aliasName) : '',
-    size: 12,
-    color: COLORS.muted,
-    width: 280,
-  })
-  row.appendChild(alias)
-  grow(alias)
-
-  return row
+  const swatches = createAutoFrame('Swatches', 'HORIZONTAL')
+  swatches.itemSpacing = 4
+  swatches.counterAxisAlignItems = 'CENTER'
+  for (const mode of modes) {
+    swatches.appendChild(await createModeSwatch(context, info, collectionInfo, mode.id))
+  }
+  chip.appendChild(swatches)
+  return chip
 }
 
 export async function createColorGroup(
@@ -209,59 +94,15 @@ export async function createColorGroup(
   variables: VariableInfo[],
   collectionInfo: CollectionInfo,
 ): Promise<FrameNode> {
-  if (looksLikePalette(variables) && selectedModes(context, collectionInfo).length <= 1) {
-    return createPaletteGroup(context, variables, collectionInfo)
-  }
+  const group = createAutoFrame('Colors', 'HORIZONTAL')
+  group.itemSpacing = 8
+  group.layoutWrap = 'WRAP'
+  group.counterAxisSpacing = 8
+  lockWidthHugHeight(group, INNER_WIDTH)
 
-  const group = createStack('Color tokens', INNER_WIDTH, ROW_GAP)
-  for (const variable of variables) {
-    const row = await createSemanticColorRow(context, variable, collectionInfo)
-    group.appendChild(row)
-    stretch(row)
+  const sorted = [...variables].sort((left, right) => compareLabels(left.name, right.name))
+  for (const variable of sorted) {
+    group.appendChild(await createColorChip(context, variable, collectionInfo))
   }
   return group
-}
-
-export async function createPaletteColumns(
-  context: GenerateContext,
-  columns: Array<{ title: string; variables: VariableInfo[] }>,
-  collectionInfo: CollectionInfo,
-): Promise<FrameNode> {
-  const wrap = createAutoFrame('Palettes', 'HORIZONTAL')
-  wrap.itemSpacing = 16
-  wrap.layoutWrap = 'WRAP'
-  wrap.counterAxisSpacing = 24
-  lockWidthHugHeight(wrap, INNER_WIDTH)
-
-  const columnWidth = 80
-  for (const column of columns) {
-    const frame = createStack(column.title, columnWidth, 8)
-    const title = await createText({
-      characters: column.title,
-      font: FONTS.medium,
-      size: 12,
-      color: COLORS.muted,
-      width: columnWidth,
-    })
-    frame.appendChild(title)
-    stretch(title)
-    const sorted = [...column.variables].sort(shadeSort)
-    for (const variable of sorted) {
-      const cell = await createPaletteCell(context, variable, collectionInfo, columnWidth)
-      frame.appendChild(cell)
-      stretch(cell)
-    }
-    wrap.appendChild(frame)
-  }
-
-  return wrap
-}
-
-export function paletteTitle(name: string): string {
-  const parts = splitName(name)
-  return parts[parts.length - 1] ?? name
-}
-
-export function isPaletteFamily(variables: VariableInfo[]): boolean {
-  return looksLikePalette(variables)
 }

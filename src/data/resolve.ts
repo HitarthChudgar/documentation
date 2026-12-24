@@ -23,7 +23,7 @@ function toColorValue(value: RGB | RGBA): ColorValue {
     r: value.r,
     g: value.g,
     b: value.b,
-    a: 'a' in value ? value.a : 1,
+    a: 'a' in value && typeof value.a === 'number' ? value.a : 1,
   }
 }
 

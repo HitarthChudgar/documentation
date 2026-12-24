@@ -58,13 +58,14 @@ export async function createText(options: {
   if (options.lineHeight) {
     text.lineHeight = { unit: 'PIXELS', value: options.lineHeight }
   }
-  if (options.name) text.name = options.name
   if (options.width) {
     text.textAutoResize = 'HEIGHT'
     text.resize(options.width, text.height)
   } else {
     text.textAutoResize = 'WIDTH_AND_HEIGHT'
   }
+  text.name = options.name ?? 'Text'
+  text.autoRename = false
   return text
 }
 

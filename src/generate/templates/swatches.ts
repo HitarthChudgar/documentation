@@ -5,7 +5,6 @@ import { bindFill, setFill } from '../bind'
 import { applyMode, createAutoFrame, createText } from '../primitives'
 import type { SectionLayout } from '../layout'
 import type { GenerateContext } from '../context'
-import { selectedModes } from '../context'
 import type { CollectionInfo, VariableInfo } from '../../shared/types'
 
 const SWATCH_WIDTH = 128
@@ -51,6 +50,23 @@ function familyKey(name: string): string {
 
 function isDarkName(name: string): boolean {
   return /dark$/i.test(name.trim())
+}
+
+function lightModeId(collection: CollectionInfo): string {
+  const light = collection.modes.find((mode) => /light/i.test(mode.name))
+  if (light) return light.id
+  const notDark = collection.modes.find((mode) => !/dark/i.test(mode.name))
+  return notDark?.id ?? collection.defaultModeId
+}
+
+function hasLightSibling(nodes: TreeNode<VariableInfo>[], node: TreeNode<VariableInfo>): boolean {
+  return nodes.some(
+    (entry) =>
+      entry.path !== node.path &&
+      isScaleFamily(entry) &&
+      familyKey(entry.name) === familyKey(node.name) &&
+      !isDarkName(entry.name),
+  )
 }
 
 function displayTitle(name: string): string {
@@ -228,70 +244,39 @@ async function placeLooseSwatches(
   variables: VariableInfo[],
   collection: CollectionInfo,
 ): Promise<void> {
-  const modes = selectedModes(context, collection)
-
-  for (const mode of modes) {
-    const rowTitle = modes.length > 1 ? `${displayTitle(title)} (${mode.name.toLowerCase()} mode)` : displayTitle(title)
-    const copy = layout.place(await createCopy(rowTitle))
-    const cards: FrameNode[] = []
-    for (const variable of variables) {
-      cards.push(await createSwatchCard(context, variable, mode.id, leafName(variable.name)))
-    }
-    const startX = layout.pad + COPY_WIDTH + 32
-    let x = startX
-    let y = copy.y
-    let rowHeight = copy.height
-    const right = layout.pad + Math.max(layout.contentWidth, COPY_WIDTH + 32 + SWATCH_WIDTH)
-    for (const card of cards) {
-      if (x > startX && x + card.width > right) {
-        y += rowHeight + 16
-        x = startX
-        rowHeight = 0
-      }
-      const placed = layout.placeAt(card, x, y)
-      x = placed.x + placed.width + SWATCH_GAP
-      rowHeight = Math.max(rowHeight, placed.height)
-    }
-    layout.nextRow(28)
+  const modeId = lightModeId(collection)
+  const copy = layout.place(await createCopy(displayTitle(title)))
+  const cards: FrameNode[] = []
+  for (const variable of variables) {
+    cards.push(await createSwatchCard(context, variable, modeId, leafName(variable.name)))
   }
-}
-
-function rowTitle(
-  familyTitle: string,
-  rowLabel: string,
-  familyNodeCount: number,
-  modeCount: number,
-): string {
-  const family = displayTitle(familyTitle)
-  if (familyNodeCount > 1) {
-    return isDarkName(rowLabel) ? `${family} (dark mode)` : `${family} (light mode)`
+  const startX = layout.pad + COPY_WIDTH + 32
+  let x = startX
+  let y = copy.y
+  let rowHeight = copy.height
+  const right = layout.pad + Math.max(layout.contentWidth, COPY_WIDTH + 32 + SWATCH_WIDTH)
+  for (const card of cards) {
+    if (x > startX && x + card.width > right) {
+      y += rowHeight + 16
+      x = startX
+      rowHeight = 0
+    }
+    const placed = layout.placeAt(card, x, y)
+    x = placed.x + placed.width + SWATCH_GAP
+    rowHeight = Math.max(rowHeight, placed.height)
   }
-  if (modeCount > 1) return `${family} (${rowLabel.toLowerCase()} mode)`
-  return family
+  layout.nextRow(28)
 }
 
 async function placeFamilyBlock(
   layout: SectionLayout,
   context: GenerateContext,
   title: string,
-  rows: Array<{ label: string; variables: VariableInfo[]; collection: CollectionInfo; modeId: string }>,
-  familyNodeCount: number,
-  modeCount: number,
+  variables: VariableInfo[],
+  modeId: string,
 ): Promise<void> {
-  const steps = [...new Set(rows.flatMap((row) => row.variables.map((variable) => leafName(variable.name))))].sort(
-    compareLabels,
-  )
-
-  for (const row of rows) {
-    await placeScaleRow(
-      layout,
-      context,
-      rowTitle(title, row.label, familyNodeCount, modeCount),
-      row.variables,
-      steps,
-      row.modeId,
-    )
-  }
+  const steps = [...new Set(variables.map((variable) => leafName(variable.name)))].sort(compareLabels)
+  await placeScaleRow(layout, context, displayTitle(title), variables, steps, modeId)
 }
 
 interface FamilySpec {
@@ -299,39 +284,18 @@ interface FamilySpec {
   nodes: TreeNode<VariableInfo>[]
 }
 
-function pairFamilies(nodes: TreeNode<VariableInfo>[]): FamilySpec[] {
-  const families: FamilySpec[] = []
-  const used = new Set<string>()
-
-  for (const child of nodes) {
-    if (used.has(child.path) || !isScaleFamily(child)) continue
-    const darkSibling = nodes.find(
-      (entry) =>
-        entry.path !== child.path &&
-        isScaleFamily(entry) &&
-        familyKey(entry.name) === familyKey(child.name) &&
-        isDarkName(entry.name),
-    )
-    if (!isDarkName(child.name) && darkSibling) {
-      families.push({ title: familyKey(child.name) || child.name, nodes: [child, darkSibling] })
-      used.add(child.path)
-      used.add(darkSibling.path)
-      continue
-    }
-    if (isDarkName(child.name) && nodes.some((entry) => familyKey(entry.name) === familyKey(child.name) && !isDarkName(entry.name))) {
-      continue
-    }
-    families.push({ title: child.name, nodes: [child] })
-    used.add(child.path)
-  }
-
-  return families
-}
-
 function collectFamilies(node: TreeNode<VariableInfo>, families: FamilySpec[], leftovers: VariableInfo[]): void {
-  const paired = pairFamilies(node.children)
-  const consumed = new Set(paired.flatMap((family) => family.nodes.map((entry) => entry.path)))
-  families.push(...paired)
+  const consumed = new Set<string>()
+
+  for (const child of node.children) {
+    if (!isScaleFamily(child)) continue
+    if (isDarkName(child.name) && hasLightSibling(node.children, child)) {
+      consumed.add(child.path)
+      continue
+    }
+    families.push({ title: isDarkName(child.name) ? familyKey(child.name) || child.name : child.name, nodes: [child] })
+    consumed.add(child.path)
+  }
 
   if (node.items.length > 0) {
     const items = node.items.filter((item) => item.resolvedType === 'COLOR').sort(shadeSort)
@@ -358,37 +322,16 @@ export async function placeSwatchSheet(
   collection: CollectionInfo,
 ): Promise<void> {
   const tree = buildTree(variables.filter((variable) => variable.resolvedType === 'COLOR'))
-  const modes = selectedModes(context, collection)
+  const modeId = lightModeId(collection)
   const families: FamilySpec[] = []
   const leftovers: VariableInfo[] = []
   collectFamilies(tree, families, leftovers)
   families.sort((left, right) => compareLabels(left.title, right.title))
 
   for (const family of families) {
-    const rows: Array<{ label: string; variables: VariableInfo[]; collection: CollectionInfo; modeId: string }> = []
-    for (const node of family.nodes) {
-      const leaves = familyColors(node)
-      if (leaves.length === 0) continue
-      if (family.nodes.length === 1 && modes.length > 1) {
-        for (const mode of modes) {
-          rows.push({
-            label: mode.name,
-            variables: leaves,
-            collection,
-            modeId: mode.id,
-          })
-        }
-      } else {
-        rows.push({
-          label: displayTitle(node.name || family.title),
-          variables: leaves,
-          collection,
-          modeId: modes[0]?.id ?? collection.defaultModeId,
-        })
-      }
-    }
-    if (rows.length === 0) continue
-    await placeFamilyBlock(layout, context, family.title, rows, family.nodes.length, modes.length)
+    const leaves = family.nodes.flatMap((node) => familyColors(node))
+    if (leaves.length === 0) continue
+    await placeFamilyBlock(layout, context, family.title, leaves, modeId)
     layout.nextRow(8)
   }
 

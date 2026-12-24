@@ -46,7 +46,7 @@ No test script. After a build or watch rebuild, reload the plugin in Figma Deskt
 ## Architecture
 
 - Catalog is local only: local collections, local variables, local text styles. Skip remote library tokens.
-- Two output modes: `documentation` (full spec sheet) and `swatches` (compact color scales). Each mode keeps its own selection, including collection modes.
+- Two output modes: `documentation` (full spec sheet) and `swatches` (160×156 scale cards with light/dark rows and placeholder descriptions). Each mode keeps its own selection, including collection modes.
 - Ambiguous floats (`inferredKind: 'ambiguous'`) need a visualization picker in the UI. `All` applies one choice to every selected unknown float.
 - Generate rebuilds one stamped root frame in place (`src/generate/refresh.ts`). New roots are placed to the right of existing page content.
 - Success/failure uses `figma.notify()` (`error: true` on failure). After generate, `figma.viewport.scrollAndZoomIntoView()`.

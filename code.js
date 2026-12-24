@@ -1379,9 +1379,11 @@
   }
 
   // src/generate/templates/swatches.ts
-  var SWATCH = 24;
+  var SWATCH_WIDTH2 = 160;
+  var SWATCH_HEIGHT2 = 156;
   var SWATCH_GAP = 8;
-  var LABEL_WIDTH = 80;
+  var COPY_WIDTH = 240;
+  var DESCRIPTION_PLACEHOLDER = "Add a description for this color.";
   function shadeSort2(a, b) {
     return compareLabels(leafName(a.name), leafName(b.name));
   }
@@ -1414,73 +1416,105 @@
     const direct = directColors(node);
     return direct.length > 0 ? direct : colorLeaves(node);
   }
-  async function createSwatch(context, info, collectionInfo, modeId) {
+  function modeHex(info, modeId) {
+    const value = info.valuesByMode[modeId];
+    if (value?.color) return formatHex(value.color);
+    return value?.display ?? "";
+  }
+  async function createCopy(title) {
+    const copy = createAutoFrame("Copy", "VERTICAL");
+    copy.itemSpacing = 6;
+    copy.resize(COPY_WIDTH, 1);
+    copy.counterAxisSizingMode = "FIXED";
+    copy.primaryAxisSizingMode = "AUTO";
+    copy.appendChild(
+      await createText({
+        characters: title,
+        font: FONTS.semibold,
+        size: 16,
+        width: COPY_WIDTH
+      })
+    );
+    copy.appendChild(
+      await createText({
+        name: "Description",
+        characters: DESCRIPTION_PLACEHOLDER,
+        size: 12,
+        color: COLORS.muted,
+        lineHeight: 18,
+        width: COPY_WIDTH
+      })
+    );
+    return copy;
+  }
+  async function createSwatchCard(context, info, modeId, label) {
     const variable = context.variables.get(info.id);
     const collection = context.collections.get(info.collectionId);
     const color = info.valuesByMode[modeId]?.color ?? { r: 0.85, g: 0.85, b: 0.85, a: 1 };
-    const frame = figma.createFrame();
-    frame.name = info.name;
-    frame.resize(SWATCH, SWATCH);
-    frame.cornerRadius = 5;
-    frame.clipsContent = true;
-    frame.strokes = [{ type: "SOLID", color: { r: 0, g: 0, b: 0 }, opacity: 0.08 }];
-    frame.strokeWeight = 1;
-    frame.strokeAlign = "INSIDE";
-    setFill(frame, COLORS.checker);
-    if (collection) applyMode(frame, collection, modeId);
-    const fill = createRect("Fill", SWATCH, SWATCH, color);
-    if (variable) bindFill(fill, variable, color);
-    frame.appendChild(fill);
-    return frame;
-  }
-  function emptySwatch() {
-    const frame = figma.createFrame();
-    frame.name = "Empty";
-    frame.resize(SWATCH, SWATCH);
-    frame.fills = [];
-    return frame;
-  }
-  async function createScaleHeader(labels) {
-    const row = createAutoFrame("Scale", "HORIZONTAL");
-    row.itemSpacing = SWATCH_GAP;
-    row.paddingLeft = LABEL_WIDTH + 16;
-    for (const label of labels) {
-      const cell = createAutoFrame(label, "HORIZONTAL");
-      cell.primaryAxisAlignItems = "CENTER";
-      cell.counterAxisAlignItems = "CENTER";
-      cell.resize(SWATCH, 14);
-      cell.primaryAxisSizingMode = "FIXED";
-      cell.counterAxisSizingMode = "FIXED";
-      cell.appendChild(
-        await createText({
-          characters: label,
-          size: 10,
-          color: COLORS.faint
-        })
-      );
-      row.appendChild(cell);
-    }
-    return row;
-  }
-  async function createScaleRow(context, label, variables, steps, collectionInfo, modeId) {
-    const byStep = new Map(variables.map((variable) => [leafName(variable.name), variable]));
-    const row = createAutoFrame(label, "HORIZONTAL");
-    row.itemSpacing = 16;
-    row.counterAxisAlignItems = "CENTER";
-    row.appendChild(
+    const card = createAutoFrame(info.name, "VERTICAL");
+    card.itemSpacing = 8;
+    const swatch = figma.createFrame();
+    swatch.name = "Swatch";
+    swatch.resize(SWATCH_WIDTH2, SWATCH_HEIGHT2);
+    swatch.cornerRadius = 6;
+    swatch.clipsContent = true;
+    swatch.strokes = [{ type: "SOLID", color: { r: 0, g: 0, b: 0 }, opacity: 0.08 }];
+    swatch.strokeWeight = 1;
+    swatch.strokeAlign = "INSIDE";
+    setFill(swatch, color);
+    if (collection) applyMode(swatch, collection, modeId);
+    if (variable) bindFill(swatch, variable, color);
+    card.appendChild(swatch);
+    card.appendChild(
       await createText({
         characters: label,
-        size: 11,
-        color: COLORS.muted,
-        width: LABEL_WIDTH
+        font: FONTS.medium,
+        size: 12
       })
     );
+    card.appendChild(
+      await createText({
+        characters: modeHex(info, modeId),
+        size: 11,
+        color: COLORS.faint
+      })
+    );
+    return card;
+  }
+  async function createEmptyCard(label) {
+    const card = createAutoFrame("Empty", "VERTICAL");
+    card.itemSpacing = 8;
+    const swatch = figma.createFrame();
+    swatch.name = "Swatch";
+    swatch.resize(SWATCH_WIDTH2, SWATCH_HEIGHT2);
+    swatch.cornerRadius = 6;
+    swatch.fills = [];
+    swatch.strokes = [{ type: "SOLID", color: { r: 0, g: 0, b: 0 }, opacity: 0.06 }];
+    swatch.strokeWeight = 1;
+    swatch.strokeAlign = "INSIDE";
+    card.appendChild(swatch);
+    card.appendChild(
+      await createText({
+        characters: label,
+        font: FONTS.medium,
+        size: 12,
+        color: COLORS.faint
+      })
+    );
+    return card;
+  }
+  async function createScaleRow(context, title, variables, steps, modeId) {
+    const byStep = new Map(variables.map((variable) => [leafName(variable.name), variable]));
+    const row = createAutoFrame(title, "HORIZONTAL");
+    row.itemSpacing = 32;
+    row.counterAxisAlignItems = "MIN";
+    row.appendChild(await createCopy(title));
     const swatches = createAutoFrame("Swatches", "HORIZONTAL");
     swatches.itemSpacing = SWATCH_GAP;
     for (const step of steps) {
       const variable = byStep.get(step);
       swatches.appendChild(
-        variable ? await createSwatch(context, variable, collectionInfo, modeId) : emptySwatch()
+        variable ? await createSwatchCard(context, variable, modeId, step) : await createEmptyCard(step)
       );
     }
     row.appendChild(swatches);
@@ -1489,70 +1523,49 @@
   async function createLooseSwatches(context, title, variables, collection) {
     const modes = selectedModes(context, collection);
     const family = createAutoFrame(title, "VERTICAL");
-    family.itemSpacing = 10;
-    family.appendChild(
-      await createText({
-        characters: displayTitle(title),
-        font: FONTS.semibold,
-        size: 16
-      })
-    );
+    family.itemSpacing = 28;
     for (const mode of modes) {
-      const block = createAutoFrame(mode.name, "VERTICAL");
-      block.itemSpacing = 6;
-      if (modes.length > 1) {
-        block.appendChild(
-          await createText({
-            characters: mode.name,
-            size: 11,
-            color: COLORS.muted
-          })
-        );
-      }
-      const row = createAutoFrame("Swatches", "HORIZONTAL");
-      row.itemSpacing = 8;
-      row.layoutWrap = "WRAP";
-      row.counterAxisSpacing = 8;
+      const rowTitle2 = modes.length > 1 ? `${displayTitle(title)} (${mode.name.toLowerCase()} mode)` : displayTitle(title);
+      const row = createAutoFrame(rowTitle2, "HORIZONTAL");
+      row.itemSpacing = 32;
+      row.counterAxisAlignItems = "MIN";
+      row.appendChild(await createCopy(rowTitle2));
+      const swatches = createAutoFrame("Swatches", "HORIZONTAL");
+      swatches.itemSpacing = SWATCH_GAP;
+      swatches.layoutWrap = "WRAP";
+      swatches.counterAxisSpacing = 16;
       for (const variable of variables) {
-        row.appendChild(await createLabeledSwatch(context, variable, collection, mode.id));
+        swatches.appendChild(await createSwatchCard(context, variable, mode.id, leafName(variable.name)));
       }
-      block.appendChild(row);
-      family.appendChild(block);
+      row.appendChild(swatches);
+      family.appendChild(row);
     }
     return family;
   }
-  async function createLabeledSwatch(context, info, collection, modeId) {
-    const cell = createAutoFrame(info.name, "VERTICAL");
-    cell.itemSpacing = 4;
-    cell.counterAxisAlignItems = "CENTER";
-    cell.appendChild(await createSwatch(context, info, collection, modeId));
-    cell.appendChild(
-      await createText({
-        characters: leafName(info.name),
-        size: 10,
-        color: COLORS.muted
-      })
-    );
-    return cell;
+  function rowTitle(familyTitle, rowLabel, familyNodeCount, modeCount) {
+    const family = displayTitle(familyTitle);
+    if (familyNodeCount > 1) {
+      return isDarkName(rowLabel) ? `${family} (dark mode)` : `${family} (light mode)`;
+    }
+    if (modeCount > 1) return `${family} (${rowLabel.toLowerCase()} mode)`;
+    return family;
   }
-  async function createFamilyBlock(context, title, rows) {
+  async function createFamilyBlock(context, title, rows, familyNodeCount, modeCount) {
     const family = createAutoFrame(title, "VERTICAL");
-    family.itemSpacing = 8;
-    family.appendChild(
-      await createText({
-        characters: displayTitle(title),
-        font: FONTS.semibold,
-        size: 16
-      })
-    );
+    family.itemSpacing = 28;
     const steps = [...new Set(rows.flatMap((row) => row.variables.map((variable) => leafName(variable.name))))].sort(
       compareLabels
     );
-    if (steps.length > 0) {
-      family.appendChild(await createScaleHeader(steps));
-    }
     for (const row of rows) {
-      family.appendChild(await createScaleRow(context, row.label, row.variables, steps, row.collection, row.modeId));
+      family.appendChild(
+        await createScaleRow(
+          context,
+          rowTitle(title, row.label, familyNodeCount, modeCount),
+          row.variables,
+          steps,
+          row.modeId
+        )
+      );
     }
     return family;
   }
@@ -1631,7 +1644,7 @@
         }
       }
       if (rows.length === 0) continue;
-      sheet.appendChild(await createFamilyBlock(context, family.title, rows));
+      sheet.appendChild(await createFamilyBlock(context, family.title, rows, family.nodes.length, modes.length));
     }
     if (leftovers.length > 0) {
       sheet.appendChild(await createLooseSwatches(context, families.length > 0 ? "Other colors" : collection.name, leftovers, collection));
@@ -1801,7 +1814,12 @@
     root.itemSpacing = swatchMode ? 40 : SECTION_GAP;
     root.clipsContent = false;
     setFill(root, swatchMode ? COLORS.surface : COLORS.canvas);
-    lockWidthHugHeight(root, CONTENT_WIDTH);
+    if (swatchMode) {
+      root.primaryAxisSizingMode = "AUTO";
+      root.counterAxisSizingMode = "AUTO";
+    } else {
+      lockWidthHugHeight(root, CONTENT_WIDTH);
+    }
     const selectedVariables = context.catalog.variables.filter(
       (variable) => context.request.variableIds.includes(variable.id)
     );
@@ -1846,7 +1864,7 @@
       );
       const section = createAutoFrame(collection.name, "VERTICAL");
       section.itemSpacing = swatchMode ? 28 : GROUP_GAP;
-      lockWidthHugHeight(section, INNER_WIDTH);
+      if (!swatchMode) lockWidthHugHeight(section, INNER_WIDTH);
       if (!swatchMode || selectedCollections.length > 1) {
         section.appendChild(
           await createSectionHeader(
@@ -1861,9 +1879,9 @@
       }
       const tree = swatchMode ? await createSwatchSheet(context, variables, collection) : await renderVariableTree(context, buildTree(variables), collection, 0);
       section.appendChild(tree);
-      stretch(tree);
+      if (!swatchMode) stretch(tree);
       root.appendChild(section);
-      stretch(section);
+      if (!swatchMode) stretch(section);
     }
     if (!swatchMode && selectedStyles.length > 0) {
       onProgress(`Documenting text styles \xB7 ${selectedStyles.length}`);

@@ -224,7 +224,12 @@ export async function buildDocumentation(
   root.itemSpacing = swatchMode ? 40 : SECTION_GAP
   root.clipsContent = false
   setFill(root, swatchMode ? COLORS.surface : COLORS.canvas)
-  lockWidthHugHeight(root, CONTENT_WIDTH)
+  if (swatchMode) {
+    root.primaryAxisSizingMode = 'AUTO'
+    root.counterAxisSizingMode = 'AUTO'
+  } else {
+    lockWidthHugHeight(root, CONTENT_WIDTH)
+  }
 
   const selectedVariables = context.catalog.variables.filter((variable) =>
     context.request.variableIds.includes(variable.id),
@@ -274,7 +279,7 @@ export async function buildDocumentation(
     )
     const section = createAutoFrame(collection.name, 'VERTICAL')
     section.itemSpacing = swatchMode ? 28 : GROUP_GAP
-    lockWidthHugHeight(section, INNER_WIDTH)
+    if (!swatchMode) lockWidthHugHeight(section, INNER_WIDTH)
     if (!swatchMode || selectedCollections.length > 1) {
       section.appendChild(
         await createSectionHeader(
@@ -296,9 +301,9 @@ export async function buildDocumentation(
       ? await createSwatchSheet(context, variables, collection)
       : await renderVariableTree(context, buildTree(variables), collection, 0)
     section.appendChild(tree)
-    stretch(tree)
+    if (!swatchMode) stretch(tree)
     root.appendChild(section)
-    stretch(section)
+    if (!swatchMode) stretch(section)
   }
 
   if (!swatchMode && selectedStyles.length > 0) {

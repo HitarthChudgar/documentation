@@ -176,7 +176,7 @@ async function renderStyleTree(
     const pair = strong && !isStrongStyle(style.name) ? [style, strong] : [style]
     for (const entry of pair) used.add(entry.id)
     layout.place(await createTypographyRow(context, pair))
-    layout.nextRow(16)
+    layout.nextRow(32)
   }
 
   for (const child of node.children) {

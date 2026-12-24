@@ -69,6 +69,7 @@ export interface VariableInfo {
 export interface TextStyleInfo {
   id: string
   name: string
+  description: string
   fontFamily: string
   fontStyle: string
   fontSize: number

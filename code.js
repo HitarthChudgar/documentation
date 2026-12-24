@@ -311,6 +311,7 @@
     return {
       id: style.id,
       name: style.name,
+      description: style.description,
       fontFamily: style.fontName.family,
       fontStyle: style.fontName.style,
       fontSize: style.fontSize,
@@ -748,86 +749,112 @@
 
   // src/generate/templates/typography.ts
   var COPY_WIDTH = 280;
-  var DESCRIPTION_PLACEHOLDER = "Add a description for this style.";
+  var CARD_PADDING_X = 24;
+  var CARD_PADDING_Y = 20;
+  var GRID_STEP = 8;
   function lineHeightLabel(info) {
     const match = info.lineHeight.match(/[\d.]+/);
     return match ? match[0] : info.lineHeight;
   }
-  function specimenLabel(info) {
-    return `${info.name} (${info.fontSize}/${lineHeightLabel(info)})`;
+  function titleCase(value) {
+    return value.charAt(0).toUpperCase() + value.slice(1);
+  }
+  function specimenTitle(name) {
+    const parts = leafName(name).split(/[._-]+/).filter(Boolean);
+    if (parts.length === 0) return name;
+    if (parts[0].toLowerCase() === "heading" && parts.length > 1) {
+      return `${parts.slice(1).map(titleCase).join(" ")} heading`;
+    }
+    return parts.map(titleCase).join(" ");
   }
   function specimenCopy(info) {
-    if (info.fontSize >= 32) return "Large display size for expressive moments and important announcements";
-    return specimenLabel(info);
+    return `${specimenTitle(info.name)} (${info.fontSize}/${lineHeightLabel(info)})`;
   }
-  async function createGrid(width, height) {
+  function snapToGrid(value) {
+    return Math.ceil(value / GRID_STEP) * GRID_STEP;
+  }
+  function createGrid(width, height) {
     const grid = figma.createFrame();
     grid.name = "Grid";
     grid.resize(width, height);
     grid.fills = [];
-    grid.clipsContent = true;
+    grid.clipsContent = false;
     grid.x = 0;
     grid.y = 0;
-    const step = 8;
-    for (let x = 0; x <= width; x += step) {
+    const lineColor = { r: COLORS.grid.r, g: COLORS.grid.g, b: COLORS.grid.b };
+    for (let x = 0; x < width; x += GRID_STEP) {
       const line = figma.createRectangle();
       line.name = "Grid line";
       line.resize(1, height);
       line.x = x;
       line.y = 0;
-      line.fills = [{ type: "SOLID", color: { r: COLORS.grid.r, g: COLORS.grid.g, b: COLORS.grid.b } }];
+      line.strokes = [];
+      line.fills = [{ type: "SOLID", color: lineColor }];
       grid.appendChild(line);
     }
-    for (let y = 0; y <= height; y += step) {
+    for (let y = 0; y < height; y += GRID_STEP) {
       const line = figma.createRectangle();
       line.name = "Grid line";
       line.resize(width, 1);
       line.x = 0;
       line.y = y;
-      line.fills = [{ type: "SOLID", color: { r: COLORS.grid.r, g: COLORS.grid.g, b: COLORS.grid.b } }];
+      line.strokes = [];
+      line.fills = [{ type: "SOLID", color: lineColor }];
       grid.appendChild(line);
     }
     return grid;
   }
-  async function createSpecimenCard(context, info, width) {
+  function placeGrid(card) {
+    const width = snapToGrid(card.width);
+    const height = snapToGrid(card.height);
+    card.paddingRight += width - card.width;
+    card.paddingBottom += height - card.height;
+    const grid = createGrid(card.width, card.height);
+    card.insertChild(0, grid);
+    grid.layoutPositioning = "ABSOLUTE";
+    grid.x = 0;
+    grid.y = 0;
+    grid.locked = true;
+  }
+  async function createSpecimenCard(context, info) {
     const style = context.styles.get(info.id);
     const card = createAutoFrame("Card", "VERTICAL");
-    card.paddingTop = 20;
-    card.paddingBottom = 20;
-    card.paddingLeft = 20;
-    card.paddingRight = 20;
-    card.cornerRadius = 8;
+    card.paddingTop = CARD_PADDING_Y;
+    card.paddingBottom = CARD_PADDING_Y;
+    card.paddingLeft = CARD_PADDING_X;
+    card.paddingRight = CARD_PADDING_X;
+    card.cornerRadius = 12;
+    card.clipsContent = true;
     card.fills = [{ type: "SOLID", color: { r: COLORS.surface.r, g: COLORS.surface.g, b: COLORS.surface.b } }];
     card.strokes = [{ type: "SOLID", color: { r: COLORS.line.r, g: COLORS.line.g, b: COLORS.line.b } }];
     card.strokeWeight = 1;
     card.strokeAlign = "INSIDE";
-    lockWidthHugHeight(card, width);
+    card.primaryAxisAlignItems = "CENTER";
+    card.counterAxisAlignItems = "CENTER";
     const specimen = figma.createText();
     const font = await loadFont({ family: info.fontFamily, style: info.fontStyle });
     specimen.fontName = font;
     specimen.characters = specimenCopy(info);
-    specimen.textAutoResize = "HEIGHT";
-    specimen.resize(width - 40, specimen.height);
+    specimen.textAutoResize = "WIDTH_AND_HEIGHT";
+    specimen.textAlignHorizontal = "CENTER";
+    specimen.textAlignVertical = "CENTER";
     specimen.fills = [{ type: "SOLID", color: { r: COLORS.ink.r, g: COLORS.ink.g, b: COLORS.ink.b } }];
     if (style && font.family === info.fontFamily) {
       await specimen.setTextStyleIdAsync(style.id);
       specimen.characters = specimenCopy(info);
+      specimen.textAutoResize = "WIDTH_AND_HEIGHT";
     }
     specimen.name = "Specimen";
     specimen.autoRename = false;
     card.appendChild(specimen);
-    const grid = await createGrid(width, Math.max(card.height, 72));
-    card.insertChild(0, grid);
-    grid.layoutPositioning = "ABSOLUTE";
-    grid.constraints = { horizontal: "STRETCH", vertical: "STRETCH" };
+    placeGrid(card);
     return card;
   }
   async function createTypographyRow(context, styles) {
     const primary = styles[0];
     const row = createAutoFrame("Row", "HORIZONTAL");
-    row.itemSpacing = 32;
-    row.counterAxisAlignItems = "MIN";
-    lockWidthHugHeight(row, INNER_WIDTH);
+    row.itemSpacing = 40;
+    row.counterAxisAlignItems = "CENTER";
     const copy = createAutoFrame("Copy", "VERTICAL");
     copy.itemSpacing = 6;
     lockWidthHugHeight(copy, COPY_WIDTH);
@@ -840,22 +867,24 @@
         width: COPY_WIDTH
       })
     );
-    copy.appendChild(
-      await createText({
-        name: "Description",
-        characters: DESCRIPTION_PLACEHOLDER,
-        size: 12,
-        color: COLORS.muted,
-        lineHeight: 18,
-        width: COPY_WIDTH
-      })
-    );
+    if (primary.description.trim()) {
+      copy.appendChild(
+        await createText({
+          name: "Description",
+          characters: primary.description.trim(),
+          size: 12,
+          color: COLORS.muted,
+          lineHeight: 18,
+          width: COPY_WIDTH
+        })
+      );
+    }
     row.appendChild(copy);
     const specimens = createAutoFrame("Specimens", "HORIZONTAL");
     specimens.itemSpacing = 16;
-    const specimenWidth = Math.floor((INNER_WIDTH - COPY_WIDTH - 32 - 16 * (styles.length - 1)) / styles.length);
+    specimens.counterAxisAlignItems = "CENTER";
     for (const style of styles) {
-      specimens.appendChild(await createSpecimenCard(context, style, specimenWidth));
+      specimens.appendChild(await createSpecimenCard(context, style));
     }
     row.appendChild(specimens);
     return row;
@@ -1413,7 +1442,7 @@
   var SWATCH_HEIGHT = 128;
   var SWATCH_GAP = 8;
   var COPY_WIDTH2 = 240;
-  var DESCRIPTION_PLACEHOLDER2 = "Add a description for this color.";
+  var DESCRIPTION_PLACEHOLDER = "Add a description for this color.";
   var CHECKER_PNG = new Uint8Array([
     137,
     80,
@@ -1576,7 +1605,7 @@
     copy.appendChild(
       await createText({
         name: "Description",
-        characters: DESCRIPTION_PLACEHOLDER2,
+        characters: DESCRIPTION_PLACEHOLDER,
         size: 12,
         color: COLORS.muted,
         lineHeight: 18,
@@ -1922,7 +1951,7 @@
       const pair = strong && !isStrongStyle(style.name) ? [style, strong] : [style];
       for (const entry of pair) used.add(entry.id);
       layout.place(await createTypographyRow(context, pair));
-      layout.nextRow(16);
+      layout.nextRow(32);
     }
     for (const child of node.children) {
       await renderStyleTree(layout, context, child);

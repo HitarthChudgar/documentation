@@ -59,6 +59,7 @@ function collectTextStyle(style: TextStyle): TextStyleInfo {
   return {
     id: style.id,
     name: style.name,
+    description: style.description,
     fontFamily: style.fontName.family,
     fontStyle: style.fontName.style,
     fontSize: style.fontSize,

@@ -87,7 +87,7 @@ function variableVisible(variable: VariableInfo): boolean {
 function styleVisible(style: TextStyleInfo): boolean {
   if (outputMode === 'swatches' || filter === 'color' || filter === 'float' || filter === 'other') return false
   if (!query) return true
-  return matches(style.name) || matches(style.fontFamily) || matches(style.fontStyle)
+  return matches(style.name) || matches(style.description) || matches(style.fontFamily) || matches(style.fontStyle)
 }
 
 function treeHasVisibleVariable(node: TreeNode<VariableInfo>): boolean {

@@ -766,7 +766,6 @@
     grid.resize(width, height);
     grid.fills = [];
     grid.clipsContent = true;
-    grid.layoutPositioning = "ABSOLUTE";
     grid.x = 0;
     grid.y = 0;
     const step = 8;

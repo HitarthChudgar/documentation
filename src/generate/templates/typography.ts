@@ -27,7 +27,6 @@ async function createGrid(width: number, height: number): Promise<FrameNode> {
   grid.resize(width, height)
   grid.fills = []
   grid.clipsContent = true
-  grid.layoutPositioning = 'ABSOLUTE'
   grid.x = 0
   grid.y = 0
 

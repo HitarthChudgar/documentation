@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      /*__CSS__*/
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <div class="mode" role="tablist" aria-label="Output">
+        <button id="mode-docs" type="button" role="tab" aria-selected="true" data-mode="documentation">Documentation</button>
+        <button id="mode-swatches" type="button" role="tab" aria-selected="false" data-mode="swatches">Swatches</button>
+      </div>
+
+      <div class="search-wrap">
+        <label class="sr-only" for="search">Search</label>
+        <input class="search" id="search" type="search" placeholder="Search tokens and styles" autocomplete="off" spellcheck="false" />
+      </div>
+
+      <div class="filters" id="filters" role="tablist" aria-label="Filter">
+        <button type="button" class="filter" data-filter="all" aria-selected="true">All</button>
+        <button type="button" class="filter" data-filter="color" aria-selected="false">Colors</button>
+        <button type="button" class="filter" data-filter="float" aria-selected="false">Floats</button>
+        <button type="button" class="filter" data-filter="other" aria-selected="false">Other</button>
+        <button type="button" class="filter" data-filter="styles" aria-selected="false">Styles</button>
+      </div>
+
+      <p id="swatch-hint" class="hint" hidden>Select color tokens to generate a compact scale sheet.</p>
+
+      <div class="section-head">
+        <div class="section-title-row">
+          <div id="selection-title" class="section-title">Variables</div>
+          <div class="section-actions">
+            <button id="expand-toggle" type="button" class="text-button">Expand all</button>
+            <button id="select-all" type="button" class="text-button">Select all</button>
+            <button id="clear" type="button" class="text-button">Clear</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="list-wrap">
+        <main id="content" class="list" role="tree" aria-label="Tokens">
+          <p class="empty">Loading design tokens…</p>
+        </main>
+      </div>
+
+      <section id="options" class="options" hidden></section>
+
+      <footer class="footer">
+        <p id="count" class="status">0 selected</p>
+        <button id="generate" type="button" class="primary" disabled>Select tokens</button>
+      </footer>
+    </div>
+    <script>
+      /*__JS__*/
+    </script>
+  </body>
+</html>

@@ -1,0 +1,1399 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      :root {
+  --radius-sm: 8px;
+  --radius-md: 11px;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --brand: var(--figma-color-bg-brand, #0c8ce9);
+  --brand-hover: var(--figma-color-bg-brand-hover, #0a7ad4);
+  --brand-pressed: var(--figma-color-bg-brand-pressed, #0070cc);
+  --text-onbrand: var(--figma-color-text-onbrand, #ffffff);
+  --text: var(--figma-color-text, #1e1e1e);
+  --text-secondary: var(--figma-color-text-secondary, #6b6b6b);
+  --text-tertiary: var(--figma-color-text-tertiary, #9b9b9b);
+  --bg: var(--figma-color-bg, #ffffff);
+  --bg-secondary: var(--figma-color-bg-secondary, #f5f5f5);
+  --bg-hover: var(--figma-color-bg-hover, #ececec);
+  --bg-pressed: var(--figma-color-bg-pressed, #e5e5e5);
+  --bg-selected: var(--figma-color-bg-selected, #e5f4ff);
+  --border: var(--figma-color-border, #e5e5e5);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 16px;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 12px;
+  gap: 8px;
+}
+
+.mode,
+.search-wrap,
+.filters,
+.hint,
+.section-head,
+.options,
+.footer {
+  flex: 0 0 auto;
+}
+
+.mode {
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--bg-secondary);
+}
+
+.mode button {
+  flex: 1 1 0;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: 10px;
+  color: var(--text-tertiary);
+  font-weight: 500;
+}
+
+.mode button[aria-selected='true'] {
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.search-wrap {
+  position: relative;
+}
+
+.search {
+  width: 100%;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text);
+  outline: none;
+}
+
+.search::placeholder {
+  color: var(--text-tertiary);
+}
+
+.search::-webkit-search-decoration,
+.search::-webkit-search-cancel-button,
+.search::-webkit-search-results-button,
+.search::-webkit-search-results-decoration {
+  display: none;
+  -webkit-appearance: none;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.filter {
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.filter[aria-selected='true'] {
+  background: color-mix(in srgb, var(--brand) 12%, var(--bg));
+  color: var(--brand);
+}
+
+.hint,
+.status,
+.empty {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 28px;
+}
+
+.section-title-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+}
+
+.section-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.section-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.text-button {
+  min-height: 24px;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.list-wrap {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.list:hover {
+  scrollbar-color: color-mix(in srgb, var(--text) 28%, transparent) var(--bg-secondary);
+}
+
+.list:has(> .empty) {
+  align-items: center;
+  justify-content: center;
+}
+
+.list.busy {
+  pointer-events: none;
+  opacity: 0.7;
+}
+
+.row:focus-visible {
+  box-shadow: 0 0 0 1px var(--brand);
+}
+
+.empty {
+  max-width: 200px;
+  text-align: center;
+}
+
+.section-label {
+  margin: 6px 8px 2px;
+  color: var(--text-tertiary);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  user-select: none;
+}
+
+.row.collection .label,
+.row.group .label {
+  font-weight: 500;
+}
+
+.row.selected {
+  background: var(--bg-selected);
+}
+
+.row.partial {
+  background: color-mix(in srgb, var(--bg-selected) 55%, var(--bg-secondary));
+}
+
+.twist {
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  padding: 0;
+  color: var(--text-secondary);
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.twist::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  border-top: 3.5px solid transparent;
+  border-bottom: 3.5px solid transparent;
+  border-left: 5px solid currentColor;
+}
+
+.twist.open::before {
+  top: 6px;
+  left: 4px;
+  border-left: 3.5px solid transparent;
+  border-right: 3.5px solid transparent;
+  border-top: 5px solid currentColor;
+  border-bottom: 0;
+}
+
+.twist.placeholder {
+  visibility: hidden;
+}
+
+.check-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+}
+
+.check-wrap input {
+  appearance: none;
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.check {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  pointer-events: none;
+}
+
+.check svg {
+  grid-area: 1 / 1;
+  width: 10px;
+  height: 10px;
+  opacity: 0;
+  transform: scale(0.7);
+  color: var(--text-onbrand);
+}
+
+.check-wrap input:checked + .check,
+.check-wrap input:indeterminate + .check {
+  border-color: var(--brand);
+  background: var(--brand);
+}
+
+.check-wrap input:checked + .check .tick,
+.check-wrap input:indeterminate + .check .dash {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.check-wrap input:indeterminate + .check .tick {
+  opacity: 0;
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.meta {
+  color: var(--text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--border);
+  flex: 0 0 auto;
+}
+
+.modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.chip {
+  min-height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text-secondary);
+  font-weight: 500;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.chip[aria-pressed='true'] {
+  background: var(--brand);
+  color: var(--text-onbrand);
+  box-shadow: none;
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 184px;
+  overflow: auto;
+  padding: 8px;
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+}
+
+.option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.option-row select {
+  max-width: 132px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bg);
+  outline: none;
+}
+
+.footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+  white-space: nowrap;
+  user-select: none;
+}
+
+button.primary {
+  width: 100%;
+  background: var(--brand);
+  color: var(--text-onbrand);
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.spinner {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -1px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+button:focus-visible,
+.search:focus,
+.option-row select:focus-visible {
+  box-shadow: 0 0 0 1px var(--brand);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+@media (hover: hover) {
+  .row:hover {
+    background: color-mix(in srgb, var(--text) 6%, var(--bg-secondary));
+  }
+
+  .row.selected:hover,
+  .row.partial:hover {
+    background: var(--bg-selected);
+  }
+
+  .text-button:hover:not(:disabled),
+  .filter:hover:not([aria-selected='true']),
+  .mode button:hover:not([aria-selected='true']),
+  .chip:hover:not([aria-pressed='true']) {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+
+  .chip[aria-pressed='true']:hover {
+    background: var(--brand-hover);
+    color: var(--text-onbrand);
+  }
+
+  button.primary:hover:not(:disabled) {
+    background: var(--brand-hover);
+  }
+
+  .check-wrap:hover input:checked + .check,
+  .check-wrap:hover input:indeterminate + .check {
+    background: var(--brand-hover);
+    border-color: var(--brand-hover);
+  }
+}
+
+button.primary:active:not(:disabled) {
+  background: var(--brand-pressed);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .row,
+  button,
+  .check,
+  .check svg,
+  .mode button,
+  .filter,
+  .chip {
+    transition-property: background-color, color, box-shadow, opacity, border-color, transform;
+    transition-duration: 120ms;
+    transition-timing-function: var(--ease-out);
+  }
+
+  button:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .spinner {
+    animation: spin 0.6s linear infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <div class="mode" role="tablist" aria-label="Output">
+        <button id="mode-docs" type="button" role="tab" aria-selected="true" data-mode="documentation">Documentation</button>
+        <button id="mode-swatches" type="button" role="tab" aria-selected="false" data-mode="swatches">Swatches</button>
+      </div>
+
+      <div class="search-wrap">
+        <label class="sr-only" for="search">Search</label>
+        <input class="search" id="search" type="search" placeholder="Search tokens and styles" autocomplete="off" spellcheck="false" />
+      </div>
+
+      <div class="filters" id="filters" role="tablist" aria-label="Filter">
+        <button type="button" class="filter" data-filter="all" aria-selected="true">All</button>
+        <button type="button" class="filter" data-filter="color" aria-selected="false">Colors</button>
+        <button type="button" class="filter" data-filter="float" aria-selected="false">Floats</button>
+        <button type="button" class="filter" data-filter="other" aria-selected="false">Other</button>
+        <button type="button" class="filter" data-filter="styles" aria-selected="false">Styles</button>
+      </div>
+
+      <p id="swatch-hint" class="hint" hidden>Select color tokens to generate a compact scale sheet.</p>
+
+      <div class="section-head">
+        <div class="section-title-row">
+          <div id="selection-title" class="section-title">Variables</div>
+          <div class="section-actions">
+            <button id="expand-toggle" type="button" class="text-button">Expand all</button>
+            <button id="select-all" type="button" class="text-button">Select all</button>
+            <button id="clear" type="button" class="text-button">Clear</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="list-wrap">
+        <main id="content" class="list" role="tree" aria-label="Tokens">
+          <p class="empty">Loading design tokens…</p>
+        </main>
+      </div>
+
+      <section id="options" class="options" hidden></section>
+
+      <footer class="footer">
+        <p id="count" class="status">0 selected</p>
+        <button id="generate" type="button" class="primary" disabled>Select tokens</button>
+      </footer>
+    </div>
+    <script>
+      "use strict";
+(() => {
+  // src/data/hierarchy.ts
+  function splitName(name) {
+    const separator = name.includes("/") ? "/" : ".";
+    return name.split(separator).map((part) => part.trim()).filter((part) => part.length > 0);
+  }
+  function leafName(name) {
+    const parts = splitName(name);
+    return parts[parts.length - 1] ?? name;
+  }
+  function buildTree(items) {
+    const root = { name: "", path: "", children: [], items: [] };
+    for (const item of items) {
+      const parts = splitName(item.name);
+      if (parts.length === 0) {
+        root.items.push(item);
+        continue;
+      }
+      let node = root;
+      for (let index = 0; index < parts.length - 1; index += 1) {
+        const part = parts[index];
+        const path = parts.slice(0, index + 1).join("/");
+        let child = node.children.find((entry) => entry.name === part);
+        if (!child) {
+          child = { name: part, path, children: [], items: [] };
+          node.children.push(child);
+        }
+        node = child;
+      }
+      node.items.push(item);
+    }
+    return root;
+  }
+  function collectTreeItems(node) {
+    const items = [...node.items];
+    for (const child of node.children) {
+      items.push(...collectTreeItems(child));
+    }
+    return items;
+  }
+
+  // src/ui/ui.ts
+  var searchInput = document.getElementById("search");
+  var content = document.getElementById("content");
+  var options = document.getElementById("options");
+  var countLabel = document.getElementById("count");
+  var selectionTitle = document.getElementById("selection-title");
+  var generateButton = document.getElementById("generate");
+  var selectAllButton = document.getElementById("select-all");
+  var clearButton = document.getElementById("clear");
+  var expandToggleButton = document.getElementById("expand-toggle");
+  var docsModeButton = document.getElementById("mode-docs");
+  var swatchModeButton = document.getElementById("mode-swatches");
+  var filters = document.getElementById("filters");
+  var swatchHint = document.getElementById("swatch-hint");
+  var filterButtons = Array.from(document.querySelectorAll(".filter"));
+  var catalog = null;
+  var query = "";
+  var outputMode = "documentation";
+  var filter = "all";
+  var generating = false;
+  var focusedRowId = null;
+  var selections = {
+    documentation: { variables: /* @__PURE__ */ new Set(), styles: /* @__PURE__ */ new Set(), modes: /* @__PURE__ */ new Map() },
+    swatches: { variables: /* @__PURE__ */ new Set(), styles: /* @__PURE__ */ new Set(), modes: /* @__PURE__ */ new Map() }
+  };
+  var visualizations = /* @__PURE__ */ new Map();
+  var expanded = /* @__PURE__ */ new Set();
+  function post(message) {
+    parent.postMessage({ pluginMessage: message }, "*");
+  }
+  function selection() {
+    return selections[outputMode];
+  }
+  function matches(text) {
+    return text.toLowerCase().includes(query);
+  }
+  function formatFloat(value) {
+    if (Number.isInteger(value)) return String(value);
+    return String(Math.round(value * 1e4) / 1e4);
+  }
+  function isExpanded(id) {
+    return Boolean(query) || expanded.has(id);
+  }
+  function variableMatchesFilter(variable) {
+    if (outputMode === "swatches" || filter === "color") return variable.resolvedType === "COLOR";
+    if (filter === "float") return variable.resolvedType === "FLOAT";
+    if (filter === "other") return variable.resolvedType !== "COLOR" && variable.resolvedType !== "FLOAT";
+    if (filter === "styles") return false;
+    return true;
+  }
+  function variableVisible(variable) {
+    if (!variableMatchesFilter(variable)) return false;
+    if (!query) return true;
+    return matches(variable.name) || matches(variable.collectionName) || matches(variable.description) || matches(variable.resolvedType);
+  }
+  function styleVisible(style) {
+    if (outputMode === "swatches" || filter === "color" || filter === "float" || filter === "other") return false;
+    if (!query) return true;
+    return matches(style.name) || matches(style.fontFamily) || matches(style.fontStyle);
+  }
+  function treeHasVisibleVariable(node) {
+    return collectTreeItems(node).some(variableVisible);
+  }
+  function treeHasVisibleStyle(node) {
+    return collectTreeItems(node).some(styleVisible);
+  }
+  function setIndeterminate(input, selected, total) {
+    input.checked = total > 0 && selected === total;
+    input.indeterminate = selected > 0 && selected < total;
+  }
+  function checkbox(checked, onChange) {
+    const wrap = document.createElement("label");
+    wrap.className = "check-wrap";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = checked;
+    input.tabIndex = -1;
+    input.disabled = generating;
+    input.addEventListener("click", (event) => event.stopPropagation());
+    input.addEventListener("change", () => onChange(input.checked));
+    const check = document.createElement("span");
+    check.className = "check";
+    check.innerHTML = '<svg class="tick" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M2.5 6.2 4.8 8.5 9.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="dash" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3 6h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+    wrap.append(input, check);
+    return { wrap, input };
+  }
+  function twist(id, hasChildren) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.tabIndex = -1;
+    button.className = hasChildren ? `twist${isExpanded(id) ? " open" : ""}` : "twist placeholder";
+    button.setAttribute("aria-label", isExpanded(id) ? "Collapse" : "Expand");
+    button.disabled = generating;
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (!hasChildren || generating) return;
+      toggleExpanded(id);
+    });
+    return button;
+  }
+  function toggleExpanded(id) {
+    if (expanded.has(id)) expanded.delete(id);
+    else expanded.add(id);
+    focusedRowId = id;
+    render();
+  }
+  function row(depth, id, parentId, kind) {
+    const element = document.createElement("div");
+    element.className = kind ? `row selectable ${kind}` : "row selectable";
+    element.style.paddingLeft = `${8 + depth * 16}px`;
+    element.tabIndex = -1;
+    element.dataset.rowId = id;
+    if (parentId) element.dataset.parentId = parentId;
+    element.setAttribute("role", "treeitem");
+    element.addEventListener("focus", () => {
+      focusedRowId = id;
+      for (const item of treeRows()) item.tabIndex = item === element ? 0 : -1;
+    });
+    return element;
+  }
+  function parentState(selected, total) {
+    if (selected === 0) return void 0;
+    if (selected === total) return "selected";
+    return "partial";
+  }
+  function countLabelText(selected, total) {
+    return `${selected}/${total}`;
+  }
+  function defaultModeValue(variable) {
+    const first = Object.values(variable.valuesByMode)[0];
+    if (!first) return "";
+    if (variable.resolvedType === "FLOAT" && first.number !== void 0) return formatFloat(first.number);
+    if (variable.resolvedType === "COLOR" && first.color) {
+      const hex = [first.color.r, first.color.g, first.color.b].map((channel) => Math.round(channel * 255).toString(16).padStart(2, "0")).join("");
+      return `#${hex}`;
+    }
+    return first.display;
+  }
+  function bindLabelToggle(label, input) {
+    label.addEventListener("click", (event) => {
+      event.stopPropagation();
+      if (generating) return;
+      input.checked = !input.checked;
+      input.indeterminate = false;
+      input.dispatchEvent(new Event("change"));
+    });
+  }
+  function appendModeChips(line, collection) {
+    if (collection.modes.length <= 1) return;
+    const modes = document.createElement("div");
+    modes.className = "modes";
+    const selectedModeSet = selection().modes.get(collection.id) ?? new Set(collection.modes.map((mode) => mode.id));
+    selection().modes.set(collection.id, selectedModeSet);
+    for (const mode of collection.modes) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "chip";
+      chip.tabIndex = -1;
+      chip.disabled = generating;
+      chip.textContent = mode.name;
+      chip.setAttribute("aria-pressed", selectedModeSet.has(mode.id) ? "true" : "false");
+      chip.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (generating) return;
+        if (selectedModeSet.has(mode.id)) {
+          if (selectedModeSet.size > 1) selectedModeSet.delete(mode.id);
+        } else {
+          selectedModeSet.add(mode.id);
+        }
+        render();
+      });
+      modes.appendChild(chip);
+    }
+    line.appendChild(modes);
+  }
+  function renderVariableTree(parent2, node, collection, depth, parentId) {
+    for (const child of node.children) {
+      if (!treeHasVisibleVariable(child)) continue;
+      const id = `group:${collection.id}:${child.path}`;
+      const items = collectTreeItems(child).filter(variableVisible);
+      const selected = items.filter((item) => selection().variables.has(item.id)).length;
+      const line = row(depth, id, parentId, ["group", parentState(selected, items.length)].filter(Boolean).join(" "));
+      line.setAttribute("aria-expanded", isExpanded(id) ? "true" : "false");
+      line.appendChild(twist(id, true));
+      const box = checkbox(false, (checked) => {
+        for (const item of collectTreeItems(child)) {
+          if (!variableMatchesFilter(item)) continue;
+          if (checked) selection().variables.add(item.id);
+          else selection().variables.delete(item.id);
+        }
+        focusedRowId = id;
+        render();
+      });
+      setIndeterminate(box.input, selected, items.length);
+      line.appendChild(box.wrap);
+      const label = document.createElement("span");
+      label.className = "label";
+      label.textContent = child.name;
+      bindLabelToggle(label, box.input);
+      line.appendChild(label);
+      const meta = document.createElement("span");
+      meta.className = "meta";
+      meta.textContent = countLabelText(selected, items.length);
+      line.appendChild(meta);
+      parent2.appendChild(line);
+      if (isExpanded(id)) {
+        renderVariableTree(parent2, child, collection, depth + 1, id);
+      }
+    }
+    for (const variable of node.items) {
+      if (!variableVisible(variable)) continue;
+      const id = `var:${variable.id}`;
+      const line = row(depth, id, parentId, selection().variables.has(variable.id) ? "selected" : void 0);
+      line.appendChild(twist(id, false));
+      const box = checkbox(selection().variables.has(variable.id), (checked) => {
+        if (checked) selection().variables.add(variable.id);
+        else selection().variables.delete(variable.id);
+        focusedRowId = id;
+        render();
+      });
+      line.appendChild(box.wrap);
+      if (variable.resolvedType === "COLOR") {
+        const swatch = document.createElement("span");
+        swatch.className = "swatch";
+        const color = Object.values(variable.valuesByMode)[0]?.color;
+        if (color) {
+          swatch.style.background = `rgba(${Math.round(color.r * 255)}, ${Math.round(color.g * 255)}, ${Math.round(color.b * 255)}, ${color.a})`;
+        }
+        line.appendChild(swatch);
+      }
+      const label = document.createElement("span");
+      label.className = "label";
+      label.textContent = leafName(variable.name);
+      label.title = variable.name;
+      bindLabelToggle(label, box.input);
+      line.appendChild(label);
+      const meta = document.createElement("span");
+      meta.className = "meta";
+      meta.textContent = defaultModeValue(variable);
+      line.appendChild(meta);
+      parent2.appendChild(line);
+    }
+  }
+  function renderStyleTree(parent2, node, depth, parentId) {
+    for (const child of node.children) {
+      if (!treeHasVisibleStyle(child)) continue;
+      const id = `style-group:${child.path}`;
+      const items = collectTreeItems(child).filter(styleVisible);
+      const selected = items.filter((item) => selection().styles.has(item.id)).length;
+      const line = row(depth, id, parentId, ["group", parentState(selected, items.length)].filter(Boolean).join(" "));
+      line.setAttribute("aria-expanded", isExpanded(id) ? "true" : "false");
+      line.appendChild(twist(id, true));
+      const box = checkbox(false, (checked) => {
+        for (const item of collectTreeItems(child)) {
+          if (checked) selection().styles.add(item.id);
+          else selection().styles.delete(item.id);
+        }
+        focusedRowId = id;
+        render();
+      });
+      setIndeterminate(box.input, selected, items.length);
+      line.appendChild(box.wrap);
+      const label = document.createElement("span");
+      label.className = "label";
+      label.textContent = child.name;
+      bindLabelToggle(label, box.input);
+      line.appendChild(label);
+      const meta = document.createElement("span");
+      meta.className = "meta";
+      meta.textContent = countLabelText(selected, items.length);
+      line.appendChild(meta);
+      parent2.appendChild(line);
+      if (isExpanded(id)) renderStyleTree(parent2, child, depth + 1, id);
+    }
+    for (const style of node.items) {
+      if (!styleVisible(style)) continue;
+      const id = `style:${style.id}`;
+      const line = row(depth, id, parentId, selection().styles.has(style.id) ? "selected" : void 0);
+      line.appendChild(twist(id, false));
+      const box = checkbox(selection().styles.has(style.id), (checked) => {
+        if (checked) selection().styles.add(style.id);
+        else selection().styles.delete(style.id);
+        focusedRowId = id;
+        render();
+      });
+      line.appendChild(box.wrap);
+      const label = document.createElement("span");
+      label.className = "label";
+      label.textContent = leafName(style.name);
+      label.title = style.name;
+      bindLabelToggle(label, box.input);
+      line.appendChild(label);
+      const meta = document.createElement("span");
+      meta.className = "meta";
+      meta.textContent = `${style.fontSize}px`;
+      line.appendChild(meta);
+      parent2.appendChild(line);
+    }
+  }
+  var VISUALIZATION_CHOICES = [
+    ["number", "Number"],
+    ["spacing", "Spacing bar"],
+    ["radius", "Radius"],
+    ["text", "Text"]
+  ];
+  function visualizationValue(variableId) {
+    return visualizations.get(variableId) ?? "number";
+  }
+  function visualizationSelect(value, onChange) {
+    const select = document.createElement("select");
+    select.disabled = generating;
+    if (value === "mixed") {
+      const mixed = document.createElement("option");
+      mixed.value = "mixed";
+      mixed.textContent = "Mixed";
+      mixed.disabled = true;
+      select.appendChild(mixed);
+    }
+    for (const [choice, text] of VISUALIZATION_CHOICES) {
+      const option = document.createElement("option");
+      option.value = choice;
+      option.textContent = text;
+      select.appendChild(option);
+    }
+    select.value = value;
+    select.addEventListener("change", () => {
+      if (select.value === "mixed") return;
+      onChange(select.value);
+    });
+    return select;
+  }
+  function optionRow(labelText, select) {
+    const line = document.createElement("div");
+    line.className = "option-row";
+    const label = document.createElement("span");
+    label.className = "label";
+    label.textContent = labelText;
+    line.append(label, select);
+    return line;
+  }
+  function renderOptions() {
+    if (!catalog || outputMode === "swatches") {
+      options.hidden = true;
+      options.replaceChildren();
+      return;
+    }
+    const ambiguous = catalog.variables.filter(
+      (variable) => selection().variables.has(variable.id) && variable.inferredKind === "ambiguous"
+    );
+    if (ambiguous.length === 0) {
+      options.hidden = true;
+      options.replaceChildren();
+      return;
+    }
+    options.hidden = false;
+    options.replaceChildren();
+    const title = document.createElement("p");
+    title.className = "section-title";
+    title.textContent = "Float visualization";
+    options.appendChild(title);
+    const shared = ambiguous.every((variable) => visualizationValue(variable.id) === visualizationValue(ambiguous[0].id)) ? visualizationValue(ambiguous[0].id) : "mixed";
+    options.appendChild(
+      optionRow(
+        "All",
+        visualizationSelect(shared, (value) => {
+          for (const variable of ambiguous) visualizations.set(variable.id, value);
+          renderOptions();
+        })
+      )
+    );
+    for (const variable of ambiguous) {
+      options.appendChild(
+        optionRow(
+          variable.name,
+          visualizationSelect(visualizationValue(variable.id), (value) => {
+            visualizations.set(variable.id, value);
+            renderOptions();
+          })
+        )
+      );
+    }
+  }
+  function selectedCount() {
+    if (outputMode === "swatches") {
+      return catalog?.variables.filter((variable) => selection().variables.has(variable.id) && variable.resolvedType === "COLOR").length ?? 0;
+    }
+    return selection().variables.size + selection().styles.size;
+  }
+  function updateSelectionTitle() {
+    if (outputMode === "swatches") {
+      selectionTitle.textContent = "Colors";
+      return;
+    }
+    selectionTitle.textContent = filter === "styles" ? "Text styles" : "Variables";
+  }
+  function actionLabel() {
+    const total = selectedCount();
+    if (generating) {
+      if (catalog?.hasExistingDocs) return outputMode === "swatches" ? "Updating swatches\u2026" : "Updating documentation\u2026";
+      return outputMode === "swatches" ? "Generating swatches\u2026" : "Generating documentation\u2026";
+    }
+    if (total === 0) return outputMode === "swatches" ? "Select colors" : "Select tokens";
+    if (outputMode === "swatches") {
+      return catalog?.hasExistingDocs ? `Update ${total} swatches` : `Generate ${total} swatches`;
+    }
+    if (catalog?.hasExistingDocs) return `Update ${total} selected`;
+    return `Generate ${total} selected`;
+  }
+  function setBusy(busy) {
+    generating = busy;
+    selectAllButton.disabled = busy;
+    clearButton.disabled = busy;
+    expandToggleButton.disabled = busy;
+    searchInput.disabled = busy;
+    docsModeButton.disabled = busy;
+    swatchModeButton.disabled = busy;
+    for (const button of filterButtons) button.disabled = busy;
+    content.classList.toggle("busy", busy);
+  }
+  function updateFooter() {
+    const total = selectedCount();
+    if (!generating) countLabel.textContent = `${total} selected`;
+    generateButton.disabled = generating || total === 0;
+    if (generating) {
+      generateButton.innerHTML = `<span class="spinner" aria-hidden="true"></span>${actionLabel()}`;
+      return;
+    }
+    generateButton.textContent = actionLabel();
+  }
+  function treeRows() {
+    return Array.from(content.querySelectorAll(".row"));
+  }
+  function restoreFocus(shouldFocus) {
+    const rows = treeRows();
+    if (rows.length === 0) return;
+    const target = rows.find((item) => item.dataset.rowId === focusedRowId) ?? rows[0];
+    for (const item of rows) item.tabIndex = item === target ? 0 : -1;
+    if (shouldFocus) {
+      target.focus();
+      target.scrollIntoView({ block: "nearest" });
+    }
+  }
+  function collectExpandableIds() {
+    if (!catalog) return [];
+    const ids = [];
+    if (filter !== "styles") {
+      for (const collection of catalog.collections) {
+        const visible = catalog.variables.filter((variable) => variable.collectionId === collection.id && variableVisible(variable));
+        if (visible.length === 0) continue;
+        ids.push(`collection:${collection.id}`);
+        const walk = (node) => {
+          for (const child of node.children) {
+            if (!treeHasVisibleVariable(child)) continue;
+            ids.push(`group:${collection.id}:${child.path}`);
+            walk(child);
+          }
+        };
+        walk(buildTree(visible));
+      }
+    }
+    if (outputMode === "documentation" && (filter === "all" || filter === "styles")) {
+      const visibleStyles = catalog.textStyles.filter(styleVisible);
+      if (visibleStyles.length > 0) {
+        ids.push("styles");
+        const walk = (node) => {
+          for (const child of node.children) {
+            if (!treeHasVisibleStyle(child)) continue;
+            ids.push(`style-group:${child.path}`);
+            walk(child);
+          }
+        };
+        walk(buildTree(visibleStyles));
+      }
+    }
+    return ids;
+  }
+  function allExpanded() {
+    const ids = collectExpandableIds();
+    return ids.length > 0 && ids.every((id) => expanded.has(id));
+  }
+  function updateExpandToggle() {
+    const collapse = allExpanded();
+    expandToggleButton.textContent = collapse ? "Collapse all" : "Expand all";
+    expandToggleButton.setAttribute("aria-pressed", collapse ? "true" : "false");
+  }
+  function render() {
+    if (!catalog) return;
+    const scrollTop = content.scrollTop;
+    const activeWasTree = content.contains(document.activeElement);
+    content.replaceChildren();
+    docsModeButton.setAttribute("aria-selected", outputMode === "documentation" ? "true" : "false");
+    swatchModeButton.setAttribute("aria-selected", outputMode === "swatches" ? "true" : "false");
+    filters.hidden = outputMode === "swatches";
+    swatchHint.hidden = outputMode !== "swatches";
+    for (const button of filterButtons) {
+      button.setAttribute("aria-selected", button.dataset.filter === filter ? "true" : "false");
+    }
+    updateSelectionTitle();
+    updateExpandToggle();
+    if (catalog.collections.length === 0 && catalog.textStyles.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "empty";
+      empty.textContent = "No local variables or text styles found in this file.";
+      content.appendChild(empty);
+      renderOptions();
+      updateFooter();
+      content.scrollTop = scrollTop;
+      return;
+    }
+    if (catalog.collections.length > 0 && filter !== "styles") {
+      for (const collection of catalog.collections) {
+        const variables = catalog.variables.filter((variable) => variable.collectionId === collection.id);
+        const visible = variables.filter(variableVisible);
+        if (visible.length === 0) continue;
+        const id = `collection:${collection.id}`;
+        const selected = visible.filter((variable) => selection().variables.has(variable.id)).length;
+        const line = row(0, id, null, ["collection", parentState(selected, visible.length)].filter(Boolean).join(" "));
+        line.setAttribute("aria-expanded", isExpanded(id) ? "true" : "false");
+        line.appendChild(twist(id, true));
+        const box = checkbox(false, (checked) => {
+          for (const variable of visible) {
+            if (checked) selection().variables.add(variable.id);
+            else selection().variables.delete(variable.id);
+          }
+          focusedRowId = id;
+          render();
+        });
+        setIndeterminate(box.input, selected, visible.length);
+        line.appendChild(box.wrap);
+        const label = document.createElement("span");
+        label.className = "label";
+        label.textContent = collection.name;
+        bindLabelToggle(label, box.input);
+        line.appendChild(label);
+        appendModeChips(line, collection);
+        const meta = document.createElement("span");
+        meta.className = "meta";
+        meta.textContent = countLabelText(selected, visible.length);
+        line.appendChild(meta);
+        content.appendChild(line);
+        if (isExpanded(id)) {
+          renderVariableTree(content, buildTree(visible), collection, 1, id);
+        }
+      }
+    }
+    if (catalog.textStyles.length > 0 && outputMode === "documentation" && (filter === "all" || filter === "styles")) {
+      const visibleStyles = catalog.textStyles.filter(styleVisible);
+      if (visibleStyles.length > 0) {
+        if (filter === "all") {
+          const section = document.createElement("p");
+          section.className = "section-label";
+          section.textContent = "Text styles";
+          content.appendChild(section);
+        }
+        const id = "styles";
+        const selected = visibleStyles.filter((style) => selection().styles.has(style.id)).length;
+        const line = row(0, id, null, ["collection", parentState(selected, visibleStyles.length)].filter(Boolean).join(" "));
+        line.setAttribute("aria-expanded", isExpanded(id) ? "true" : "false");
+        line.appendChild(twist(id, true));
+        const box = checkbox(false, (checked) => {
+          for (const style of visibleStyles) {
+            if (checked) selection().styles.add(style.id);
+            else selection().styles.delete(style.id);
+          }
+          focusedRowId = id;
+          render();
+        });
+        setIndeterminate(box.input, selected, visibleStyles.length);
+        line.appendChild(box.wrap);
+        const label = document.createElement("span");
+        label.className = "label";
+        label.textContent = "All text styles";
+        bindLabelToggle(label, box.input);
+        line.appendChild(label);
+        const meta = document.createElement("span");
+        meta.className = "meta";
+        meta.textContent = countLabelText(selected, visibleStyles.length);
+        line.appendChild(meta);
+        content.appendChild(line);
+        if (isExpanded(id)) {
+          renderStyleTree(content, buildTree(visibleStyles), 1, id);
+        }
+      }
+    }
+    renderOptions();
+    updateFooter();
+    content.scrollTop = scrollTop;
+    restoreFocus(activeWasTree);
+  }
+  function currentRequest() {
+    const modeIdsByCollection = {};
+    if (catalog) {
+      for (const collection of catalog.collections) {
+        const selected = selection().modes.get(collection.id);
+        modeIdsByCollection[collection.id] = selected ? [...selected] : collection.modes.map((mode) => mode.id);
+      }
+    }
+    const variableIds = outputMode === "swatches" ? [...selection().variables].filter((id) => catalog?.variables.find((variable) => variable.id === id)?.resolvedType === "COLOR") : [...selection().variables];
+    return {
+      variableIds,
+      textStyleIds: outputMode === "swatches" ? [] : [...selection().styles],
+      modeIdsByCollection,
+      visualizations: Object.fromEntries(visualizations),
+      outputMode
+    };
+  }
+  function focusRow(rowElement) {
+    if (!rowElement) return;
+    focusedRowId = rowElement.dataset.rowId ?? null;
+    for (const item of treeRows()) item.tabIndex = item === rowElement ? 0 : -1;
+    rowElement.focus();
+    rowElement.scrollIntoView({ block: "nearest" });
+  }
+  content.addEventListener("keydown", (event) => {
+    if (generating) return;
+    const rows = treeRows();
+    const current = document.activeElement?.closest(".row");
+    if (!current) return;
+    const index = rows.indexOf(current);
+    const expandId = current.dataset.rowId;
+    const expandable = current.hasAttribute("aria-expanded");
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      focusRow(rows[Math.min(index + 1, rows.length - 1)]);
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      focusRow(rows[Math.max(index - 1, 0)]);
+      return;
+    }
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      if (expandable && expandId && current.getAttribute("aria-expanded") === "false") {
+        toggleExpanded(expandId);
+        return;
+      }
+      focusRow(rows[index + 1]);
+      return;
+    }
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      if (expandable && expandId && current.getAttribute("aria-expanded") === "true") {
+        toggleExpanded(expandId);
+        return;
+      }
+      const parentId = current.dataset.parentId;
+      focusRow(rows.find((item) => item.dataset.rowId === parentId));
+      return;
+    }
+    if (event.key === " " || event.key === "Spacebar") {
+      event.preventDefault();
+      const input = current.querySelector("input");
+      if (!input) return;
+      input.checked = input.indeterminate ? true : !input.checked;
+      input.indeterminate = false;
+      input.dispatchEvent(new Event("change"));
+      return;
+    }
+    if (event.key === "Enter" && expandable && expandId) {
+      event.preventDefault();
+      toggleExpanded(expandId);
+    }
+  });
+  searchInput.addEventListener("input", () => {
+    query = searchInput.value.trim().toLowerCase();
+    render();
+  });
+  selectAllButton.addEventListener("click", () => {
+    if (!catalog || generating) return;
+    for (const variable of catalog.variables) {
+      if (variableVisible(variable)) selection().variables.add(variable.id);
+    }
+    for (const style of catalog.textStyles) {
+      if (styleVisible(style)) selection().styles.add(style.id);
+    }
+    render();
+  });
+  clearButton.addEventListener("click", () => {
+    if (generating) return;
+    selection().variables.clear();
+    selection().styles.clear();
+    render();
+  });
+  expandToggleButton.addEventListener("click", () => {
+    if (generating) return;
+    if (allExpanded()) expanded.clear();
+    else for (const id of collectExpandableIds()) expanded.add(id);
+    render();
+  });
+  docsModeButton.addEventListener("click", () => {
+    if (generating) return;
+    outputMode = "documentation";
+    filter = "all";
+    render();
+  });
+  swatchModeButton.addEventListener("click", () => {
+    if (generating) return;
+    outputMode = "swatches";
+    filter = "color";
+    render();
+  });
+  for (const button of filterButtons) {
+    button.addEventListener("click", () => {
+      if (generating) return;
+      filter = button.dataset.filter ?? "all";
+      render();
+    });
+  }
+  generateButton.addEventListener("click", () => {
+    setBusy(true);
+    updateFooter();
+    post({ type: "generate", payload: currentRequest() });
+  });
+  window.onmessage = (event) => {
+    const message = event.data.pluginMessage;
+    if (!message) return;
+    if (message.type === "catalog") {
+      catalog = message.catalog;
+      setBusy(false);
+      for (const mode of ["documentation", "swatches"]) {
+        for (const collection of catalog.collections) {
+          if (!selections[mode].modes.has(collection.id)) {
+            selections[mode].modes.set(collection.id, new Set(collection.modes.map((entry) => entry.id)));
+          }
+        }
+      }
+      render();
+      return;
+    }
+    if (message.type === "progress") {
+      countLabel.textContent = message.message;
+      generateButton.innerHTML = `<span class="spinner" aria-hidden="true"></span>${message.message}`;
+      return;
+    }
+    if (message.type === "error") {
+      setBusy(false);
+      updateFooter();
+      return;
+    }
+    if (message.type === "done") {
+      setBusy(false);
+      updateFooter();
+    }
+  };
+  post({ type: "ui-ready" });
+})();
+
+    </script>
+  </body>
+</html>

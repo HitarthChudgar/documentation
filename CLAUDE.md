@@ -67,7 +67,7 @@ No test script. After a build or watch rebuild, reload the plugin in Figma Deskt
 - `npm run typecheck` must pass both configs. UI code cannot use Figma plugin APIs; plugin code cannot use DOM APIs.
 - `esbuild.mjs` inlines `src/ui/ui.css` and bundled `src/ui/ui.ts` into `src/ui/ui.html` placeholders, then writes root `ui.html`.
 - Watch rebuilds `code.js` continuously, but rebuilds UI only when `src/ui/` or `src/shared/` change. `src/ui/ui.ts` also imports `src/data/hierarchy.ts`, so hierarchy edits need a UI rebuild too.
-- `.gitignore` ignores `code.js` and `ui.html`; they must exist locally for Figma to run the plugin.
+- `.gitignore` ignores root `/code.js` and `/ui.html` only. `src/ui/ui.html` is source and must be committed. Built files must exist locally for Figma to run the plugin.
 - ESLint ignores `code.js`, `ui.html`, `eslint.config.js`, and `esbuild.mjs`. Unused vars prefixed with `_` are allowed.
 - Plugin has no network access. Keep generation fully local.
 - After UI work: `npm run typecheck && npm run lint && npm run build`. Canvas output can only be verified in Figma Desktop.

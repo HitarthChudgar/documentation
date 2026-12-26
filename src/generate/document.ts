@@ -1,11 +1,17 @@
-import { buildTree, type TreeNode } from '../data/hierarchy'
+import { buildTree, compareLabels, type TreeNode } from '../data/hierarchy'
 import { COLORS, CONTENT_WIDTH, FONTS, GROUP_GAP, INNER_WIDTH, PAGE_PADDING, SECTION_GAP } from './constants'
 import { setFill } from './bind'
 import { createAutoFrame, createText } from './primitives'
 import { SectionLayout, takeChildren } from './layout'
 import { loadChromeFonts } from './fonts'
 import { visualizationFor, type GenerateContext } from './context'
+import { classifyColorPreset, enabledPresets, groupBackgroundPresets } from './presets'
 import { createColorGroup } from './templates/color'
+import {
+  createBackgroundPresetCard,
+  createBorderPresetCard,
+  createTextPresetCard,
+} from './templates/presets'
 import { createTypographyRow, isStrongStyle, styleVariantKey } from './templates/typography'
 import { createSpacingGroup } from './templates/spacing'
 import { createRadiusGroup } from './templates/radius'
@@ -154,6 +160,77 @@ async function renderVariableTree(
   }
 }
 
+function takePresetColors(
+  context: GenerateContext,
+  variables: VariableInfo[],
+): {
+  text: VariableInfo[]
+  backgrounds: VariableInfo[]
+  borders: VariableInfo[]
+  consumed: Set<string>
+} {
+  const presets = enabledPresets(context.request.presets)
+  const text: VariableInfo[] = []
+  const backgrounds: VariableInfo[] = []
+  const borders: VariableInfo[] = []
+  const consumed = new Set<string>()
+
+  for (const variable of variables) {
+    if (variable.resolvedType !== 'COLOR') continue
+    const kind = classifyColorPreset(variable)
+    if (!kind || !presets.has(kind)) continue
+    if (kind === 'text') text.push(variable)
+    if (kind === 'background') backgrounds.push(variable)
+    if (kind === 'border') borders.push(variable)
+    consumed.add(variable.id)
+  }
+
+  text.sort((left, right) => compareLabels(left.name, right.name))
+  borders.sort((left, right) => compareLabels(left.name, right.name))
+  return { text, backgrounds, borders, consumed }
+}
+
+async function placePresetCards(
+  layout: SectionLayout,
+  title: string,
+  cards: FrameNode[],
+): Promise<void> {
+  if (cards.length === 0) return
+  layout.place(await createTypeLabel(title))
+  layout.nextRow(8)
+  layout.placeStack(cards, 12)
+}
+
+async function renderCollectionPresets(
+  layout: SectionLayout,
+  context: GenerateContext,
+  variables: VariableInfo[],
+  collection: CollectionInfo,
+): Promise<Set<string>> {
+  const groups = takePresetColors(context, variables)
+  if (groups.consumed.size === 0) return groups.consumed
+
+  const textCards: FrameNode[] = []
+  for (const variable of groups.text) {
+    textCards.push(await createTextPresetCard(context, variable, collection))
+  }
+  await placePresetCards(layout, 'Text', textCards)
+
+  const backgroundCards: FrameNode[] = []
+  for (const item of groupBackgroundPresets(groups.backgrounds)) {
+    backgroundCards.push(await createBackgroundPresetCard(context, item, collection))
+  }
+  await placePresetCards(layout, 'Backgrounds', backgroundCards)
+
+  const borderCards: FrameNode[] = []
+  for (const variable of groups.borders) {
+    borderCards.push(await createBorderPresetCard(context, variable, collection))
+  }
+  await placePresetCards(layout, 'Borders', borderCards)
+
+  return groups.consumed
+}
+
 async function renderStyleTree(
   layout: SectionLayout,
   context: GenerateContext,
@@ -269,7 +346,12 @@ export async function buildDocumentation(
     if (swatchMode) {
       await placeSwatchSheet(layout, context, variables, collection)
     } else {
-      await renderVariableTree(layout, context, buildTree(variables), collection, 0)
+      const consumed = await renderCollectionPresets(layout, context, variables, collection)
+      const remaining = variables.filter((variable) => !consumed.has(variable.id))
+      if (remaining.length > 0) {
+        if (consumed.size > 0) layout.nextRow(GROUP_GAP)
+        await renderVariableTree(layout, context, buildTree(remaining), collection, 0)
+      }
     }
     layout.nextRow(swatchMode ? 40 : SECTION_GAP)
   }

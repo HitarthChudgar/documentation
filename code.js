@@ -124,6 +124,20 @@
         return null;
     }
   }
+  function linearize(channel) {
+    const value = clamp01(channel);
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  }
+  function relativeLuminance(color) {
+    const alpha = clamp01(color.a);
+    const r = color.r * alpha + (1 - alpha);
+    const g = color.g * alpha + (1 - alpha);
+    const b = color.b * alpha + (1 - alpha);
+    return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b);
+  }
+  function contrastingInk(color) {
+    return relativeLuminance(color) > 0.45 ? { r: 0.09, g: 0.09, b: 0.09, a: 1 } : { r: 1, g: 1, b: 1, a: 1 };
+  }
 
   // src/data/resolve.ts
   function isAlias(value) {
@@ -475,6 +489,10 @@
     const paint = figma.variables.setBoundVariableForPaint(solidPaint(fallback), "color", variable);
     node.fills = [paint];
   }
+  function bindStroke(node, variable, fallback) {
+    const paint = figma.variables.setBoundVariableForPaint(solidPaint(fallback), "color", variable);
+    node.strokes = [paint];
+  }
   function setFill(node, color) {
     node.fills = [solidPaint(color)];
   }
@@ -666,6 +684,85 @@
     return fallback ? [fallback] : collection.modes.slice(0, 1);
   }
 
+  // src/generate/presets.ts
+  var TEXT_NAME = /(^|[/.])(text|fg|foreground|icon)([/.]|$)|(^|[-_/])(text|fg|foreground)([-_/]|$)/i;
+  var BACKGROUND_NAME = /(^|[/.])(bg|background|surface|fill)([/.]|$)|(^|[-_/])(bg|background|surface)([-_/]|$)/i;
+  var BORDER_NAME = /(^|[/.])(border|stroke|outline|divider)([/.]|$)|(^|[-_/])(border|stroke|outline|divider)([-_/]|$)/i;
+  var STATE_LEAF = /^(.*?)[-_/](hover|pressed|active|focus|selected|disabled|secondary|tertiary)$/i;
+  var STATE_PATH = /^(hover|pressed|active|focus|selected|disabled|secondary|tertiary)$/i;
+  function hasScope2(scopes, scope) {
+    return scopes.includes(scope);
+  }
+  function scopedOnly(scopes, allowed) {
+    if (scopes.length === 0 || scopes.includes("ALL_SCOPES")) return false;
+    return scopes.every((scope) => allowed.includes(scope));
+  }
+  function classifyColorPreset(variable) {
+    if (variable.resolvedType !== "COLOR") return null;
+    const name = variable.name;
+    const scopes = variable.scopes;
+    if (BORDER_NAME.test(name) || scopedOnly(scopes, ["STROKE_COLOR"])) return "border";
+    if (TEXT_NAME.test(name) || scopedOnly(scopes, ["TEXT_FILL"])) return "text";
+    if (BACKGROUND_NAME.test(name) || scopedOnly(scopes, ["FRAME_FILL"]) || scopedOnly(scopes, ["SHAPE_FILL"]) || scopedOnly(scopes, ["FRAME_FILL", "SHAPE_FILL"])) {
+      return "background";
+    }
+    if (hasScope2(scopes, "STROKE_COLOR") && !hasScope2(scopes, "TEXT_FILL") && !hasScope2(scopes, "FRAME_FILL")) {
+      return "border";
+    }
+    if (hasScope2(scopes, "TEXT_FILL") && !hasScope2(scopes, "FRAME_FILL") && !hasScope2(scopes, "SHAPE_FILL")) {
+      return "text";
+    }
+    if ((hasScope2(scopes, "FRAME_FILL") || hasScope2(scopes, "SHAPE_FILL")) && !hasScope2(scopes, "TEXT_FILL")) {
+      return "background";
+    }
+    return null;
+  }
+  function pathPrefix(name) {
+    const leaf = leafName(name);
+    if (name.endsWith(leaf)) return name.slice(0, name.length - leaf.length);
+    return "";
+  }
+  function backgroundStateOf(name) {
+    const parts = name.split(/[/.]/).filter(Boolean);
+    const leaf = parts[parts.length - 1] ?? name;
+    if (parts.length > 1 && STATE_PATH.test(leaf)) {
+      const separator = name.includes("/") ? "/" : ".";
+      return {
+        baseName: parts.slice(0, -1).join(separator),
+        label: `-${leaf.toLowerCase()}`
+      };
+    }
+    const match = leaf.match(STATE_LEAF);
+    if (!match?.[1] || !match[2]) return null;
+    return {
+      baseName: `${pathPrefix(name)}${match[1]}`,
+      label: `-${match[2].toLowerCase()}`
+    };
+  }
+  function groupBackgroundPresets(variables) {
+    const byName = new Map(variables.map((variable) => [variable.name, variable]));
+    const consumed = /* @__PURE__ */ new Set();
+    const grouped = [];
+    const sorted = [...variables].sort((left, right) => compareLabels(left.name, right.name));
+    for (const variable of sorted) {
+      if (consumed.has(variable.id)) continue;
+      const state = backgroundStateOf(variable.name);
+      if (state && byName.has(state.baseName)) continue;
+      const states = sorted.map((candidate) => {
+        const info = backgroundStateOf(candidate.name);
+        if (!info || info.baseName !== variable.name) return null;
+        return { label: info.label, variable: candidate };
+      }).filter((entry) => entry !== null);
+      for (const stateItem of states) consumed.add(stateItem.variable.id);
+      consumed.add(variable.id);
+      grouped.push({ base: variable, states });
+    }
+    return grouped;
+  }
+  function enabledPresets(presets) {
+    return new Set(presets ?? []);
+  }
+
   // src/generate/templates/color.ts
   var CHIP_SWATCH = 20;
   function colorOf(info, modeId) {
@@ -745,6 +842,361 @@
       group.appendChild(await createColorChip(context, variable, collectionInfo));
     }
     return group;
+  }
+
+  // src/generate/templates/presets.ts
+  var COLUMN_GAP = 16;
+  var COLUMN_PAD = 24;
+  var COLUMN_MIN = 280;
+  var PREVIEW_MIN = 232;
+  var CHIP_RADIUS = 12;
+  var PREVIEW_RADIUS = 12;
+  var SAMPLE_RADIUS = 8;
+  var SWATCH_SIZE = 20;
+  var TEXT_SPECIMEN = "The quick brown fox";
+  var MODE_LIGHT = { r: 1, g: 1, b: 1, a: 1 };
+  var MODE_DARK = { r: 0.173, g: 0.173, b: 0.173, a: 1 };
+  var CHIP_LIGHT = { r: 1, g: 1, b: 1, a: 1 };
+  var CHIP_DARK = { r: 0.22, g: 0.22, b: 0.22, a: 1 };
+  var LINE_LIGHT = { r: 0.9, g: 0.9, b: 0.9, a: 1 };
+  var LINE_DARK = { r: 0.32, g: 0.32, b: 0.32, a: 1 };
+  var MUTED_LIGHT = { r: 0.55, g: 0.55, b: 0.55, a: 1 };
+  var MUTED_DARK = { r: 0.62, g: 0.62, b: 0.62, a: 1 };
+  function colorOf2(info, modeId) {
+    return info.valuesByMode[modeId]?.color ?? { r: 0.85, g: 0.85, b: 0.85, a: 1 };
+  }
+  function isDarkMode(name, index, total) {
+    if (/dark|night/i.test(name)) return true;
+    if (/light|day/i.test(name)) return false;
+    return total > 1 && index === total - 1;
+  }
+  function themeFor(name, index, total) {
+    const dark = isDarkMode(name, index, total);
+    return dark ? { dark, canvas: MODE_DARK, chip: CHIP_DARK, line: LINE_DARK, muted: MUTED_DARK, ink: { r: 1, g: 1, b: 1, a: 1 } } : { dark, canvas: MODE_LIGHT, chip: CHIP_LIGHT, line: LINE_LIGHT, muted: MUTED_LIGHT, ink: { r: 0.11, g: 0.11, b: 0.11, a: 1 } };
+  }
+  function borderBadgeLabel(name) {
+    const leaf = leafName(name).replace(/^color[-_]?/i, "");
+    if (!leaf || /^border$/i.test(leaf)) return "Default";
+    return leaf.split(/[-_]+/).filter(Boolean).map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
+  }
+  function splitDisplayName(name) {
+    const slash = name.lastIndexOf("/");
+    if (slash >= 0) return { prefix: name.slice(0, slash + 1), accent: name.slice(slash + 1) };
+    const hyphen = name.indexOf("-");
+    if (hyphen > 0) return { prefix: name.slice(0, hyphen + 1), accent: name.slice(hyphen + 1) };
+    return { prefix: "", accent: name };
+  }
+  function displayName(info, modeId) {
+    return info.valuesByMode[modeId]?.aliasName ?? info.name;
+  }
+  function createDiamond() {
+    const icon = figma.createVector();
+    icon.name = "Alias";
+    icon.resize(10, 10);
+    icon.vectorPaths = [
+      {
+        windingRule: "NONZERO",
+        data: "M 5 0 L 10 5 L 5 10 L 0 5 Z"
+      }
+    ];
+    icon.fills = [{ type: "SOLID", color: { r: 0.72, g: 0.72, b: 0.72 } }];
+    icon.strokes = [];
+    return icon;
+  }
+  function applyBoundFill(context, node, info, modeId) {
+    const color = colorOf2(info, modeId);
+    const variable = context.variables.get(info.id);
+    setFill(node, color);
+    if (variable) bindFill(node, variable, color);
+  }
+  async function createName(info, modeId, theme) {
+    const name = createAutoFrame("Name", "HORIZONTAL");
+    name.itemSpacing = 0;
+    name.counterAxisAlignItems = "CENTER";
+    const parts = splitDisplayName(displayName(info, modeId));
+    if (parts.prefix) {
+      name.appendChild(
+        await createText({
+          name: "Prefix",
+          characters: parts.prefix,
+          size: 12,
+          color: theme.muted
+        })
+      );
+    }
+    name.appendChild(
+      await createText({
+        name: "Leaf",
+        characters: parts.accent,
+        size: 12,
+        color: COLORS.space
+      })
+    );
+    return name;
+  }
+  async function createChip(context, info, collectionInfo, modeId, theme) {
+    const collection = context.collections.get(info.collectionId);
+    const chip = createAutoFrame("Chip", "HORIZONTAL");
+    chip.itemSpacing = 8;
+    chip.counterAxisAlignItems = "CENTER";
+    chip.paddingTop = 10;
+    chip.paddingBottom = 10;
+    chip.paddingLeft = 12;
+    chip.paddingRight = 10;
+    chip.cornerRadius = CHIP_RADIUS;
+    setFill(chip, theme.chip);
+    chip.strokes = [{ type: "SOLID", color: { r: theme.line.r, g: theme.line.g, b: theme.line.b } }];
+    chip.strokeWeight = 1;
+    chip.strokeAlign = "INSIDE";
+    stretch(chip);
+    chip.appendChild(createDroplet());
+    if (info.valuesByMode[modeId]?.aliasName) chip.appendChild(createDiamond());
+    chip.appendChild(await createName(info, modeId, theme));
+    const swatch = figma.createFrame();
+    swatch.name = "Swatch";
+    swatch.resize(SWATCH_SIZE, SWATCH_SIZE);
+    swatch.cornerRadius = 6;
+    swatch.clipsContent = true;
+    swatch.strokes = [{ type: "SOLID", color: { r: 0, g: 0, b: 0 }, opacity: theme.dark ? 0.2 : 0.08 }];
+    swatch.strokeWeight = 1;
+    swatch.strokeAlign = "INSIDE";
+    if (collection) applyMode(swatch, collection, modeId);
+    applyBoundFill(context, swatch, info, modeId);
+    chip.appendChild(swatch);
+    return chip;
+  }
+  async function createTextPreview(context, info, collectionInfo, modeId) {
+    const collection = context.collections.get(collectionInfo.id);
+    const specimen = await createText({
+      name: "Specimen",
+      characters: TEXT_SPECIMEN,
+      font: FONTS.medium,
+      size: 28,
+      color: colorOf2(info, modeId)
+    });
+    if (collection) applyMode(specimen, collection, modeId);
+    applyBoundFill(context, specimen, info, modeId);
+    return specimen;
+  }
+  async function createSampleBox(context, info, collection, modeId, fill) {
+    const color = colorOf2(info, modeId);
+    const sample = createAutoFrame("Sample", "HORIZONTAL");
+    sample.primaryAxisAlignItems = "CENTER";
+    sample.counterAxisAlignItems = "CENTER";
+    sample.paddingTop = 20;
+    sample.paddingBottom = 20;
+    sample.paddingLeft = 20;
+    sample.paddingRight = 20;
+    sample.cornerRadius = SAMPLE_RADIUS;
+    sample.resize(72, 72);
+    sample.primaryAxisSizingMode = "FIXED";
+    sample.counterAxisSizingMode = "FIXED";
+    if (collection) applyMode(sample, collection, modeId);
+    if (fill) applyBoundFill(context, sample, info, modeId);
+    else sample.fills = [];
+    const ink = contrastingInk(color);
+    sample.strokes = [
+      {
+        type: "SOLID",
+        color: { r: ink.r, g: ink.g, b: ink.b },
+        opacity: 0.16
+      }
+    ];
+    sample.strokeWeight = 1;
+    sample.strokeAlign = "INSIDE";
+    sample.appendChild(
+      await createText({
+        name: "Label",
+        characters: "Aa",
+        font: FONTS.medium,
+        size: 22,
+        color: contrastingInk(color)
+      })
+    );
+    return sample;
+  }
+  async function createBackgroundPreview(context, item, collectionInfo, modeId) {
+    const collection = context.collections.get(collectionInfo.id);
+    const preview = createAutoFrame("Preview", item.states.length > 0 ? "HORIZONTAL" : "VERTICAL");
+    preview.cornerRadius = PREVIEW_RADIUS;
+    preview.clipsContent = true;
+    preview.counterAxisAlignItems = item.states.length > 0 ? "CENTER" : "MIN";
+    preview.minWidth = PREVIEW_MIN;
+    stretch(preview);
+    if (collection) applyMode(preview, collection, modeId);
+    applyBoundFill(context, preview, item.base, modeId);
+    if (item.states.length === 0) {
+      preview.paddingTop = 24;
+      preview.paddingBottom = 24;
+      preview.paddingLeft = 24;
+      preview.paddingRight = 24;
+      preview.appendChild(await createSampleBox(context, item.base, collection, modeId, false));
+      return preview;
+    }
+    const sample = await createSampleBox(context, item.base, collection, modeId, true);
+    stretch(sample);
+    preview.appendChild(sample);
+    const states = createAutoFrame("States", "VERTICAL");
+    states.itemSpacing = 0;
+    states.minWidth = 120;
+    stretch(states);
+    for (const state of item.states) {
+      const row = createAutoFrame("State", "HORIZONTAL");
+      row.counterAxisAlignItems = "CENTER";
+      row.paddingTop = 10;
+      row.paddingBottom = 10;
+      row.paddingLeft = 16;
+      row.paddingRight = 16;
+      stretch(row);
+      if (collection) applyMode(row, collection, modeId);
+      applyBoundFill(context, row, state.variable, modeId);
+      row.appendChild(
+        await createText({
+          name: "Label",
+          characters: state.label,
+          size: 12,
+          color: contrastingInk(colorOf2(state.variable, modeId))
+        })
+      );
+      states.appendChild(row);
+    }
+    preview.appendChild(states);
+    return preview;
+  }
+  async function createBorderPreview(context, info, collectionInfo, modeId, theme) {
+    const collection = context.collections.get(collectionInfo.id);
+    const preview = createAutoFrame("Preview", "VERTICAL");
+    preview.primaryAxisAlignItems = "CENTER";
+    preview.counterAxisAlignItems = "CENTER";
+    preview.paddingTop = 28;
+    preview.paddingBottom = 28;
+    preview.paddingLeft = 24;
+    preview.paddingRight = 24;
+    preview.cornerRadius = PREVIEW_RADIUS;
+    preview.minWidth = PREVIEW_MIN;
+    preview.fills = [];
+    preview.strokes = [{ type: "SOLID", color: { r: theme.line.r, g: theme.line.g, b: theme.line.b } }];
+    preview.strokeWeight = 1;
+    preview.strokeAlign = "INSIDE";
+    preview.dashPattern = [6, 4];
+    stretch(preview);
+    const innerWidth = PREVIEW_MIN - 48;
+    const stage = figma.createFrame();
+    stage.name = "Stage";
+    stage.layoutMode = "NONE";
+    stage.fills = [];
+    stage.clipsContent = false;
+    stage.resize(innerWidth, 28);
+    stretch(stage);
+    const line = figma.createRectangle();
+    line.name = "Line";
+    line.resize(innerWidth, 1);
+    line.x = 0;
+    line.y = 14;
+    line.fills = [];
+    line.strokeWeight = 1;
+    line.strokeAlign = "CENTER";
+    if (collection) applyMode(line, collection, modeId);
+    const borderColor = colorOf2(info, modeId);
+    const borderVariable = context.variables.get(info.id);
+    line.strokes = [{ type: "SOLID", color: { r: borderColor.r, g: borderColor.g, b: borderColor.b }, opacity: borderColor.a ?? 1 }];
+    if (borderVariable) bindStroke(line, borderVariable, borderColor);
+    stage.appendChild(line);
+    const badge = createAutoFrame("Badge", "HORIZONTAL");
+    badge.paddingTop = 4;
+    badge.paddingBottom = 4;
+    badge.paddingLeft = 10;
+    badge.paddingRight = 10;
+    badge.cornerRadius = 999;
+    setFill(badge, COLORS.space);
+    badge.appendChild(
+      await createText({
+        name: "Label",
+        characters: borderBadgeLabel(info.name),
+        font: FONTS.medium,
+        size: 11,
+        color: { r: 1, g: 1, b: 1, a: 1 }
+      })
+    );
+    stage.appendChild(badge);
+    badge.x = Math.max(0, (stage.width - badge.width) / 2);
+    badge.y = Math.max(0, (stage.height - badge.height) / 2);
+    preview.appendChild(stage);
+    const lineWidth = Math.max(preview.width - preview.paddingLeft - preview.paddingRight, badge.width);
+    stage.resize(lineWidth, 28);
+    line.resize(lineWidth, 1);
+    badge.x = Math.max(0, (lineWidth - badge.width) / 2);
+    return preview;
+  }
+  async function createModeColumn(context, collectionInfo, mode, index, total, buildPreview, chipInfo) {
+    const collection = context.collections.get(collectionInfo.id);
+    const theme = themeFor(mode.name, index, total);
+    const column = createAutoFrame("Mode", "VERTICAL");
+    column.itemSpacing = 16;
+    column.paddingTop = COLUMN_PAD;
+    column.paddingBottom = COLUMN_PAD;
+    column.paddingLeft = COLUMN_PAD;
+    column.paddingRight = COLUMN_PAD;
+    column.cornerRadius = 16;
+    column.minWidth = COLUMN_MIN;
+    setFill(column, theme.canvas);
+    if (collection) applyMode(column, collection, mode.id);
+    column.appendChild(
+      await createText({
+        name: "Label",
+        characters: /mode$/i.test(mode.name) ? mode.name.toUpperCase() : `${mode.name} mode`.toUpperCase(),
+        font: FONTS.medium,
+        size: 11,
+        color: theme.muted
+      })
+    );
+    column.appendChild(await createChip(context, chipInfo, collectionInfo, mode.id, theme));
+    column.appendChild(await buildPreview(theme));
+    return column;
+  }
+  async function createPresetCard(context, collectionInfo, chipInfo, buildPreview) {
+    const modes = selectedModes(context, collectionInfo);
+    const card = createAutoFrame("Card", "HORIZONTAL");
+    card.itemSpacing = COLUMN_GAP;
+    card.counterAxisAlignItems = "MIN";
+    for (const [index, mode] of modes.entries()) {
+      card.appendChild(
+        await createModeColumn(
+          context,
+          collectionInfo,
+          mode,
+          index,
+          modes.length,
+          (theme) => buildPreview(mode.id, theme),
+          chipInfo
+        )
+      );
+    }
+    return card;
+  }
+  async function createTextPresetCard(context, info, collectionInfo) {
+    return createPresetCard(
+      context,
+      collectionInfo,
+      info,
+      (modeId) => createTextPreview(context, info, collectionInfo, modeId)
+    );
+  }
+  async function createBackgroundPresetCard(context, item, collectionInfo) {
+    return createPresetCard(
+      context,
+      collectionInfo,
+      item.base,
+      (modeId) => createBackgroundPreview(context, item, collectionInfo, modeId)
+    );
+  }
+  async function createBorderPresetCard(context, info, collectionInfo) {
+    return createPresetCard(
+      context,
+      collectionInfo,
+      info,
+      (modeId, theme) => createBorderPreview(context, info, collectionInfo, modeId, theme)
+    );
   }
 
   // src/generate/templates/typography.ts
@@ -1890,6 +2342,51 @@
       await renderVariableTree(layout, context, child, collection, depth + 1);
     }
   }
+  function takePresetColors(context, variables) {
+    const presets = enabledPresets(context.request.presets);
+    const text = [];
+    const backgrounds = [];
+    const borders = [];
+    const consumed = /* @__PURE__ */ new Set();
+    for (const variable of variables) {
+      if (variable.resolvedType !== "COLOR") continue;
+      const kind = classifyColorPreset(variable);
+      if (!kind || !presets.has(kind)) continue;
+      if (kind === "text") text.push(variable);
+      if (kind === "background") backgrounds.push(variable);
+      if (kind === "border") borders.push(variable);
+      consumed.add(variable.id);
+    }
+    text.sort((left, right) => compareLabels(left.name, right.name));
+    borders.sort((left, right) => compareLabels(left.name, right.name));
+    return { text, backgrounds, borders, consumed };
+  }
+  async function placePresetCards(layout, title, cards) {
+    if (cards.length === 0) return;
+    layout.place(await createTypeLabel(title));
+    layout.nextRow(8);
+    layout.placeStack(cards, 12);
+  }
+  async function renderCollectionPresets(layout, context, variables, collection) {
+    const groups = takePresetColors(context, variables);
+    if (groups.consumed.size === 0) return groups.consumed;
+    const textCards = [];
+    for (const variable of groups.text) {
+      textCards.push(await createTextPresetCard(context, variable, collection));
+    }
+    await placePresetCards(layout, "Text", textCards);
+    const backgroundCards = [];
+    for (const item of groupBackgroundPresets(groups.backgrounds)) {
+      backgroundCards.push(await createBackgroundPresetCard(context, item, collection));
+    }
+    await placePresetCards(layout, "Backgrounds", backgroundCards);
+    const borderCards = [];
+    for (const variable of groups.borders) {
+      borderCards.push(await createBorderPresetCard(context, variable, collection));
+    }
+    await placePresetCards(layout, "Borders", borderCards);
+    return groups.consumed;
+  }
   async function renderStyleTree(layout, context, node) {
     if (node.name) {
       layout.place(await createGroupHeader(node.name, 1));
@@ -1978,7 +2475,12 @@
       if (swatchMode) {
         await placeSwatchSheet(layout, context, variables, collection);
       } else {
-        await renderVariableTree(layout, context, buildTree(variables), collection, 0);
+        const consumed = await renderCollectionPresets(layout, context, variables, collection);
+        const remaining = variables.filter((variable) => !consumed.has(variable.id));
+        if (remaining.length > 0) {
+          if (consumed.size > 0) layout.nextRow(GROUP_GAP);
+          await renderVariableTree(layout, context, buildTree(remaining), collection, 0);
+        }
       }
       layout.nextRow(swatchMode ? 40 : SECTION_GAP);
     }

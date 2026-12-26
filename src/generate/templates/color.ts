@@ -12,7 +12,7 @@ function colorOf(info: VariableInfo, modeId: string) {
   return info.valuesByMode[modeId]?.color ?? { r: 0.85, g: 0.85, b: 0.85, a: 1 }
 }
 
-function createDroplet(): VectorNode {
+export function createDroplet(): VectorNode {
   const icon = figma.createVector()
   icon.name = 'Icon'
   icon.resize(12, 14)

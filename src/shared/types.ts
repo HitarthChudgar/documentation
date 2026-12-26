@@ -88,12 +88,15 @@ export interface Catalog {
 
 export type OutputMode = 'documentation' | 'swatches'
 
+export type ColorPreset = 'text' | 'background' | 'border'
+
 export interface GenerateRequest {
   variableIds: string[]
   textStyleIds: string[]
   modeIdsByCollection: Record<string, string[]>
   visualizations: Record<string, Visualization>
   outputMode: OutputMode
+  presets: ColorPreset[]
 }
 
 export type PluginMessage =

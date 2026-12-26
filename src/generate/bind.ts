@@ -13,6 +13,11 @@ export function bindFill(node: MinimalFillsMixin, variable: Variable, fallback: 
   node.fills = [paint]
 }
 
+export function bindStroke(node: MinimalStrokesMixin, variable: Variable, fallback: ColorValue): void {
+  const paint = figma.variables.setBoundVariableForPaint(solidPaint(fallback), 'color', variable)
+  node.strokes = [paint]
+}
+
 export function setFill(node: MinimalFillsMixin, color: ColorValue): void {
   node.fills = [solidPaint(color)]
 }

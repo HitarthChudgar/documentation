@@ -194,7 +194,8 @@ select {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   padding: 6px;
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
@@ -236,10 +237,20 @@ select {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   min-height: 28px;
   padding: 0 8px;
   border-radius: var(--radius-sm);
   user-select: none;
+}
+
+.collection-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .row.collection .label,
@@ -368,18 +379,25 @@ select {
 .modes {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
-  flex: 0 1 auto;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
+  padding: 0 8px 2px;
 }
 
 .chip {
+  flex: 0 0 auto;
+  max-width: 100%;
   min-height: 20px;
   padding: 0 6px;
+  overflow: hidden;
   border-radius: 6px;
   background: var(--bg);
   color: var(--text-secondary);
   font-weight: 500;
+  text-overflow: ellipsis;
   box-shadow: inset 0 0 0 1px var(--border);
 }
 
@@ -393,7 +411,7 @@ select {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 184px;
+  max-height: 248px;
   overflow: auto;
   padding: 8px;
   border-radius: var(--radius-md);
@@ -416,6 +434,230 @@ select {
   border-radius: 6px;
   background: var(--bg);
   outline: none;
+}
+
+.preset-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.preset-card {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 0;
+  padding: 8px;
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--border);
+  text-align: left;
+  white-space: normal;
+}
+
+.preset-card[aria-checked='true'] {
+  background: color-mix(in srgb, var(--brand) 10%, var(--bg));
+  box-shadow: inset 0 0 0 1.5px var(--brand);
+}
+
+.preset-radio {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  border: 1.5px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg);
+}
+
+.preset-card[aria-checked='true'] .preset-radio {
+  border-color: var(--brand);
+  background: radial-gradient(circle, var(--brand) 0 4px, transparent 4.5px);
+}
+
+.preset-copy {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.preset-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preset-preview {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 3px;
+  width: max-content;
+}
+
+.lofi-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 64px;
+  padding: 4px;
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.lofi-col.dark {
+  background: #2c2c2c;
+  box-shadow: none;
+}
+
+.lofi-chip {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 10px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #e6e6e6;
+}
+
+.lofi-col.dark .lofi-chip {
+  background: #383838;
+  box-shadow: inset 0 0 0 1px #4a4a4a;
+}
+
+.lofi-chip i,
+.lofi-chip b {
+  display: block;
+  flex: 0 0 auto;
+  border-radius: 2px;
+}
+
+.lofi-chip i {
+  width: 4px;
+  height: 5px;
+  background: #c8c8c8;
+}
+
+.lofi-chip span {
+  flex: 1 1 auto;
+  height: 3px;
+  border-radius: 2px;
+  background: #d0d0d0;
+}
+
+.lofi-col.dark .lofi-chip span {
+  background: #6a6a6a;
+}
+
+.lofi-chip b {
+  width: 6px;
+  height: 6px;
+  background: #1e1e1e;
+}
+
+.lofi-col.dark .lofi-chip b {
+  background: #f2f2f2;
+}
+
+.lofi-fox {
+  color: #1e1e1e;
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 11px;
+}
+
+.lofi-col.dark .lofi-fox {
+  color: #f2f2f2;
+}
+
+.lofi-surface {
+  display: flex;
+  align-items: stretch;
+  min-height: 20px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: #ececec;
+}
+
+.lofi-col.dark .lofi-surface {
+  background: #3a3a3a;
+}
+
+.lofi-surface em {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  color: #1e1e1e;
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 500;
+}
+
+.lofi-col.dark .lofi-surface em {
+  color: #f2f2f2;
+}
+
+.lofi-surface span {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.lofi-surface i {
+  flex: 1 1 auto;
+  background: #e0e0e0;
+}
+
+.lofi-surface i + i {
+  background: #d4d4d4;
+}
+
+.lofi-col.dark .lofi-surface i {
+  background: #4a4a4a;
+}
+
+.lofi-col.dark .lofi-surface i + i {
+  background: #555;
+}
+
+.lofi-border {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 20px;
+  border: 1px dashed #d0d0d0;
+  border-radius: 5px;
+}
+
+.lofi-col.dark .lofi-border {
+  border-color: #555;
+}
+
+.lofi-border i {
+  position: absolute;
+  right: 8px;
+  left: 8px;
+  height: 1px;
+  background: #c8c8c8;
+}
+
+.lofi-col.dark .lofi-border i {
+  background: #777;
+}
+
+.lofi-border b {
+  position: relative;
+  width: 16px;
+  height: 6px;
+  border-radius: 999px;
+  background: #ec2d9e;
 }
 
 .footer {
@@ -471,7 +713,8 @@ button:disabled {
 
 button:focus-visible,
 .search:focus,
-.option-row select:focus-visible {
+.option-row select:focus-visible,
+.preset-card:focus-visible {
   box-shadow: 0 0 0 1px var(--brand);
 }
 
@@ -496,8 +739,14 @@ button:focus-visible,
   .text-button:hover:not(:disabled),
   .filter:hover:not([aria-selected='true']),
   .mode button:hover:not([aria-selected='true']),
-  .chip:hover:not([aria-pressed='true']) {
+  .chip:hover:not([aria-pressed='true']),
+  .preset-card:hover:not(:disabled) {
     background: var(--bg-hover);
+    color: var(--text);
+  }
+
+  .preset-card[aria-checked='true']:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--brand) 14%, var(--bg));
     color: var(--text);
   }
 
@@ -673,6 +922,12 @@ button.primary:active:not(:disabled) {
   };
   var visualizations = /* @__PURE__ */ new Map();
   var expanded = /* @__PURE__ */ new Set();
+  var selectedPreset = null;
+  var PRESET_OPTIONS = [
+    { id: "text", label: "Text colors" },
+    { id: "background", label: "Backgrounds" },
+    { id: "border", label: "Borders" }
+  ];
   function post(message) {
     parent.postMessage({ pluginMessage: message }, "*");
   }
@@ -800,8 +1055,8 @@ button.primary:active:not(:disabled) {
       input.dispatchEvent(new Event("change"));
     });
   }
-  function appendModeChips(line, collection) {
-    if (collection.modes.length <= 1) return;
+  function createModeChips(collection) {
+    if (collection.modes.length <= 1) return null;
     const modes = document.createElement("div");
     modes.className = "modes";
     const selectedModeSet = selection().modes.get(collection.id) ?? new Set(collection.modes.map((mode) => mode.id));
@@ -813,6 +1068,7 @@ button.primary:active:not(:disabled) {
       chip.tabIndex = -1;
       chip.disabled = generating;
       chip.textContent = mode.name;
+      chip.title = mode.name;
       chip.setAttribute("aria-pressed", selectedModeSet.has(mode.id) ? "true" : "false");
       chip.addEventListener("click", (event) => {
         event.stopPropagation();
@@ -826,7 +1082,7 @@ button.primary:active:not(:disabled) {
       });
       modes.appendChild(chip);
     }
-    line.appendChild(modes);
+    return modes;
   }
   function renderVariableTree(parent2, node, collection, depth, parentId) {
     for (const child of node.children) {
@@ -994,6 +1250,64 @@ button.primary:active:not(:disabled) {
     line.append(label, select);
     return line;
   }
+  function presetPreview(id) {
+    const preview = document.createElement("div");
+    preview.className = `preset-preview preset-preview-${id}`;
+    preview.setAttribute("aria-hidden", "true");
+    const column = (dark) => {
+      const col = document.createElement("div");
+      col.className = dark ? "lofi-col dark" : "lofi-col";
+      const chip = document.createElement("div");
+      chip.className = "lofi-chip";
+      chip.innerHTML = "<i></i><span></span><b></b>";
+      col.appendChild(chip);
+      if (id === "text") {
+        const specimen = document.createElement("div");
+        specimen.className = "lofi-fox";
+        specimen.textContent = "Aa";
+        col.appendChild(specimen);
+      } else if (id === "background") {
+        const surface = document.createElement("div");
+        surface.className = "lofi-surface";
+        surface.innerHTML = "<em>Aa</em><span><i></i><i></i></span>";
+        col.appendChild(surface);
+      } else {
+        const border = document.createElement("div");
+        border.className = "lofi-border";
+        border.innerHTML = "<i></i><b></b>";
+        col.appendChild(border);
+      }
+      return col;
+    };
+    preview.append(column(false), column(true));
+    return preview;
+  }
+  function presetCard(id, labelText) {
+    const selected = selectedPreset === id;
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "preset-card";
+    card.disabled = generating;
+    card.setAttribute("role", "radio");
+    card.setAttribute("aria-checked", selected ? "true" : "false");
+    card.setAttribute("aria-label", labelText);
+    const radio = document.createElement("span");
+    radio.className = "preset-radio";
+    radio.setAttribute("aria-hidden", "true");
+    const copy = document.createElement("span");
+    copy.className = "preset-copy";
+    const label = document.createElement("span");
+    label.className = "preset-name";
+    label.textContent = labelText;
+    copy.append(label, presetPreview(id));
+    card.append(radio, copy);
+    card.addEventListener("click", () => {
+      if (generating) return;
+      selectedPreset = selectedPreset === id ? null : id;
+      renderOptions();
+    });
+    return card;
+  }
   function renderOptions() {
     if (!catalog || outputMode === "swatches") {
       options.hidden = true;
@@ -1003,13 +1317,21 @@ button.primary:active:not(:disabled) {
     const ambiguous = catalog.variables.filter(
       (variable) => selection().variables.has(variable.id) && variable.inferredKind === "ambiguous"
     );
-    if (ambiguous.length === 0) {
-      options.hidden = true;
-      options.replaceChildren();
-      return;
-    }
     options.hidden = false;
     options.replaceChildren();
+    const presetTitle = document.createElement("p");
+    presetTitle.className = "section-title";
+    presetTitle.textContent = "Presets";
+    options.appendChild(presetTitle);
+    const presetGrid = document.createElement("div");
+    presetGrid.className = "preset-grid";
+    presetGrid.setAttribute("role", "radiogroup");
+    presetGrid.setAttribute("aria-label", "Presets");
+    for (const preset of PRESET_OPTIONS) {
+      presetGrid.appendChild(presetCard(preset.id, preset.label));
+    }
+    options.appendChild(presetGrid);
+    if (ambiguous.length === 0) return;
     const title = document.createElement("p");
     title.className = "section-title";
     title.textContent = "Float visualization";
@@ -1184,12 +1506,16 @@ button.primary:active:not(:disabled) {
         label.textContent = collection.name;
         bindLabelToggle(label, box.input);
         line.appendChild(label);
-        appendModeChips(line, collection);
         const meta = document.createElement("span");
         meta.className = "meta";
         meta.textContent = countLabelText(selected, visible.length);
         line.appendChild(meta);
-        content.appendChild(line);
+        const block = document.createElement("div");
+        block.className = "collection-block";
+        block.appendChild(line);
+        const modes = createModeChips(collection);
+        if (modes) block.appendChild(modes);
+        content.appendChild(block);
         if (isExpanded(id)) {
           renderVariableTree(content, buildTree(visible), collection, 1, id);
         }
@@ -1253,7 +1579,8 @@ button.primary:active:not(:disabled) {
       textStyleIds: outputMode === "swatches" ? [] : [...selection().styles],
       modeIdsByCollection,
       visualizations: Object.fromEntries(visualizations),
-      outputMode
+      outputMode,
+      presets: outputMode === "swatches" || !selectedPreset ? [] : [selectedPreset]
     };
   }
   function focusRow(rowElement) {

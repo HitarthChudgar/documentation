@@ -17,7 +17,7 @@ Figma plugin that generates canvas documentation from local variables and text s
 - `src/main.ts` — plugin entry: show UI, load catalog, generate, notify, zoom to result
 - `src/data/` — collect local tokens, resolve values, tree/sort, infer float kinds
 - `src/generate/` — canvas layout, bind variables, templates, place a new root
-- `src/generate/templates/` — `color`, `swatches`, `spacing`, `radius`, `fontsize`, `typography`, `other`, `meta`
+- `src/generate/templates/` — `color`, `presets`, `swatches`, `spacing`, `radius`, `fontsize`, `typography`, `other`, `meta`
 - `src/ui/` — panel HTML/CSS/TS
 - `src/shared/types.ts` — catalog, generate request, UI/plugin messages
 - Root `code.js` and `ui.html` — built artifacts Figma loads; do not edit by hand
@@ -48,6 +48,8 @@ No test script. After a build or watch rebuild, reload the plugin in Figma Deskt
 - Catalog is local only: local collections, local variables, local text styles. Skip remote library tokens.
 - Two output modes: `documentation` (full spec sheet) and `swatches` (128×128 scale cards with placeholder descriptions). Swatches render the light mode only. Each mode keeps its own selection, including collection modes. Alpha swatches sit on a 10% checker image fill.
 - Ambiguous floats (`inferredKind: 'ambiguous'`) need a visualization picker in the UI. `All` applies one choice to every selected unknown float.
+- Documentation presets (`text`, `background`, `border`) are optional radio cards with a lo-fi preview. Only one preset can be selected. Matching color tokens render rounded light/dark cards that hug their content; background tokens with `-hover` / `-secondary` siblings use the stacked state preview.
+- Collection mode pills sit under the collection row, hug their labels, wrap within the tree width, and align to the right.
 - Generate always creates a new stamped root section (`src/generate/refresh.ts`) and leaves earlier documentation in place. Repeating cards and rows are sibling `Item` frames inside that section so Figma can select matching layers. New roots are placed to the right of existing page content.
 - Success/failure uses `figma.notify()` (`error: true` on failure). After generate, `figma.viewport.scrollAndZoomIntoView()`.
 - Sort token labels with `compareLabels` in `src/data/hierarchy.ts`. Do not rely on `localeCompare({ numeric: true })` in the Figma sandbox.

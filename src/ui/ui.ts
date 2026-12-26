@@ -2,6 +2,7 @@ import { buildTree, collectTreeItems, leafName, type TreeNode } from '../data/hi
 import type {
   Catalog,
   CollectionInfo,
+  ColorPreset,
   GenerateRequest,
   OutputMode,
   PluginMessage,
@@ -43,6 +44,12 @@ const selections: Record<OutputMode, SelectionState> = {
 }
 const visualizations = new Map<string, Visualization>()
 const expanded = new Set<string>()
+let selectedPreset: ColorPreset | null = null
+const PRESET_OPTIONS: Array<{ id: ColorPreset; label: string }> = [
+  { id: 'text', label: 'Text colors' },
+  { id: 'background', label: 'Backgrounds' },
+  { id: 'border', label: 'Borders' },
+]
 
 function post(message: unknown): void {
   parent.postMessage({ pluginMessage: message }, '*')
@@ -205,8 +212,8 @@ function bindLabelToggle(label: HTMLElement, input: HTMLInputElement): void {
   })
 }
 
-function appendModeChips(line: HTMLElement, collection: CollectionInfo): void {
-  if (collection.modes.length <= 1) return
+function createModeChips(collection: CollectionInfo): HTMLDivElement | null {
+  if (collection.modes.length <= 1) return null
   const modes = document.createElement('div')
   modes.className = 'modes'
   const selectedModeSet = selection().modes.get(collection.id) ?? new Set(collection.modes.map((mode) => mode.id))
@@ -218,6 +225,7 @@ function appendModeChips(line: HTMLElement, collection: CollectionInfo): void {
     chip.tabIndex = -1
     chip.disabled = generating
     chip.textContent = mode.name
+    chip.title = mode.name
     chip.setAttribute('aria-pressed', selectedModeSet.has(mode.id) ? 'true' : 'false')
     chip.addEventListener('click', (event) => {
       event.stopPropagation()
@@ -231,7 +239,7 @@ function appendModeChips(line: HTMLElement, collection: CollectionInfo): void {
     })
     modes.appendChild(chip)
   }
-  line.appendChild(modes)
+  return modes
 }
 
 function renderVariableTree(
@@ -417,6 +425,72 @@ function optionRow(labelText: string, select: HTMLSelectElement): HTMLDivElement
   return line
 }
 
+function presetPreview(id: ColorPreset): HTMLDivElement {
+  const preview = document.createElement('div')
+  preview.className = `preset-preview preset-preview-${id}`
+  preview.setAttribute('aria-hidden', 'true')
+
+  const column = (dark: boolean): HTMLDivElement => {
+    const col = document.createElement('div')
+    col.className = dark ? 'lofi-col dark' : 'lofi-col'
+    const chip = document.createElement('div')
+    chip.className = 'lofi-chip'
+    chip.innerHTML = '<i></i><span></span><b></b>'
+    col.appendChild(chip)
+
+    if (id === 'text') {
+      const specimen = document.createElement('div')
+      specimen.className = 'lofi-fox'
+      specimen.textContent = 'Aa'
+      col.appendChild(specimen)
+    } else if (id === 'background') {
+      const surface = document.createElement('div')
+      surface.className = 'lofi-surface'
+      surface.innerHTML = '<em>Aa</em><span><i></i><i></i></span>'
+      col.appendChild(surface)
+    } else {
+      const border = document.createElement('div')
+      border.className = 'lofi-border'
+      border.innerHTML = '<i></i><b></b>'
+      col.appendChild(border)
+    }
+    return col
+  }
+
+  preview.append(column(false), column(true))
+  return preview
+}
+
+function presetCard(id: ColorPreset, labelText: string): HTMLButtonElement {
+  const selected = selectedPreset === id
+  const card = document.createElement('button')
+  card.type = 'button'
+  card.className = 'preset-card'
+  card.disabled = generating
+  card.setAttribute('role', 'radio')
+  card.setAttribute('aria-checked', selected ? 'true' : 'false')
+  card.setAttribute('aria-label', labelText)
+
+  const radio = document.createElement('span')
+  radio.className = 'preset-radio'
+  radio.setAttribute('aria-hidden', 'true')
+
+  const copy = document.createElement('span')
+  copy.className = 'preset-copy'
+  const label = document.createElement('span')
+  label.className = 'preset-name'
+  label.textContent = labelText
+  copy.append(label, presetPreview(id))
+
+  card.append(radio, copy)
+  card.addEventListener('click', () => {
+    if (generating) return
+    selectedPreset = selectedPreset === id ? null : id
+    renderOptions()
+  })
+  return card
+}
+
 function renderOptions(): void {
   if (!catalog || outputMode === 'swatches') {
     options.hidden = true
@@ -428,14 +502,24 @@ function renderOptions(): void {
     (variable) => selection().variables.has(variable.id) && variable.inferredKind === 'ambiguous',
   )
 
-  if (ambiguous.length === 0) {
-    options.hidden = true
-    options.replaceChildren()
-    return
-  }
-
   options.hidden = false
   options.replaceChildren()
+
+  const presetTitle = document.createElement('p')
+  presetTitle.className = 'section-title'
+  presetTitle.textContent = 'Presets'
+  options.appendChild(presetTitle)
+  const presetGrid = document.createElement('div')
+  presetGrid.className = 'preset-grid'
+  presetGrid.setAttribute('role', 'radiogroup')
+  presetGrid.setAttribute('aria-label', 'Presets')
+  for (const preset of PRESET_OPTIONS) {
+    presetGrid.appendChild(presetCard(preset.id, preset.label))
+  }
+  options.appendChild(presetGrid)
+
+  if (ambiguous.length === 0) return
+
   const title = document.createElement('p')
   title.className = 'section-title'
   title.textContent = 'Float visualization'
@@ -628,12 +712,16 @@ function render(): void {
       label.textContent = collection.name
       bindLabelToggle(label, box.input)
       line.appendChild(label)
-      appendModeChips(line, collection)
       const meta = document.createElement('span')
       meta.className = 'meta'
       meta.textContent = countLabelText(selected, visible.length)
       line.appendChild(meta)
-      content.appendChild(line)
+      const block = document.createElement('div')
+      block.className = 'collection-block'
+      block.appendChild(line)
+      const modes = createModeChips(collection)
+      if (modes) block.appendChild(modes)
+      content.appendChild(block)
 
       if (isExpanded(id)) {
         renderVariableTree(content, buildTree(visible), collection, 1, id)
@@ -711,6 +799,7 @@ function currentRequest(): GenerateRequest {
     modeIdsByCollection,
     visualizations: Object.fromEntries(visualizations),
     outputMode,
+    presets: outputMode === 'swatches' || !selectedPreset ? [] : [selectedPreset],
   }
 }
 

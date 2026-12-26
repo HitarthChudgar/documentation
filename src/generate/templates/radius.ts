@@ -1,3 +1,5 @@
+/// <reference types="@figma/plugin-typings" />
+
 import { formatNumber } from '../../data/format'
 import { compareTokenValues } from '../../data/hierarchy'
 import { COLORS, FONTS, INNER_WIDTH } from '../constants'

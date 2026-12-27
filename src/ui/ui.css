@@ -56,7 +56,7 @@ select {
 .filters,
 .hint,
 .section-head,
-.options,
+.options-wrap,
 .footer {
   flex: 0 0 auto;
 }
@@ -192,12 +192,32 @@ select {
   overflow-x: hidden;
   overflow-y: auto;
   padding: 6px;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
+  scrollbar-width: none;
 }
 
-.list:hover {
-  scrollbar-color: color-mix(in srgb, var(--text) 28%, transparent) var(--bg-secondary);
+.list::-webkit-scrollbar,
+.options::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.scroll-thumb {
+  position: absolute;
+  top: 6px;
+  right: 3px;
+  width: 4px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 28%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.list-wrap:hover .scroll-thumb:not([hidden]),
+.list-wrap:focus-within .scroll-thumb:not([hidden]),
+.options-wrap:hover .scroll-thumb:not([hidden]),
+.options-wrap:focus-within .scroll-thumb:not([hidden]) {
+  opacity: 1;
 }
 
 .list:has(> .empty) {
@@ -402,6 +422,11 @@ select {
   box-shadow: none;
 }
 
+.options-wrap {
+  position: relative;
+  min-height: 0;
+}
+
 .options {
   display: flex;
   flex-direction: column;
@@ -411,6 +436,7 @@ select {
   padding: 8px;
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
+  scrollbar-width: none;
 }
 
 .viz-grid {
@@ -882,7 +908,8 @@ button.primary:active:not(:disabled) {
   .check svg,
   .mode button,
   .filter,
-  .chip {
+  .chip,
+  .scroll-thumb {
     transition-property: background-color, color, box-shadow, opacity, border-color, transform;
     transition-duration: 120ms;
     transition-timing-function: var(--ease-out);

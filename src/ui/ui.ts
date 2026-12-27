@@ -15,6 +15,9 @@ import type {
 const searchInput = document.getElementById('search') as HTMLInputElement
 const content = document.getElementById('content') as HTMLElement
 const options = document.getElementById('options') as HTMLElement
+const optionsWrap = document.getElementById('options-wrap') as HTMLElement
+const listThumb = document.getElementById('list-thumb') as HTMLElement
+const optionsThumb = document.getElementById('options-thumb') as HTMLElement
 const countLabel = document.getElementById('count') as HTMLElement
 const selectionTitle = document.getElementById('selection-title') as HTMLElement
 const generateButton = document.getElementById('generate') as HTMLButtonElement
@@ -485,10 +488,33 @@ function presetCard(id: ColorPreset, labelText: string): HTMLButtonElement {
   return card
 }
 
+function updateOverlayScroll(list: HTMLElement, thumb: HTMLElement): void {
+  const overflow = list.scrollHeight - list.clientHeight
+  if (overflow <= 1) {
+    thumb.hidden = true
+    return
+  }
+
+  thumb.hidden = false
+  const track = Math.max(list.clientHeight - 12, 0)
+  const thumbHeight = Math.max(24, Math.round((list.clientHeight / list.scrollHeight) * track))
+  const maxTop = Math.max(track - thumbHeight, 0)
+  const top = (list.scrollTop / overflow) * maxTop
+  thumb.style.height = `${thumbHeight}px`
+  thumb.style.transform = `translateY(${top}px)`
+}
+
+function bindOverlayScroll(list: HTMLElement, thumb: HTMLElement): void {
+  const update = () => updateOverlayScroll(list, thumb)
+  list.addEventListener('scroll', update, { passive: true })
+  new ResizeObserver(update).observe(list)
+}
+
 function renderOptions(): void {
   if (!catalog || outputMode === 'swatches' || outputMode === 'props') {
-    options.hidden = true
+    optionsWrap.hidden = true
     options.replaceChildren()
+    optionsThumb.hidden = true
     return
   }
 
@@ -496,7 +522,7 @@ function renderOptions(): void {
     (variable) => selection().variables.has(variable.id) && variable.inferredKind === 'ambiguous',
   )
 
-  options.hidden = false
+  optionsWrap.hidden = false
   options.replaceChildren()
 
   const presetTitle = document.createElement('p')
@@ -512,7 +538,10 @@ function renderOptions(): void {
   }
   options.appendChild(presetGrid)
 
-  if (ambiguous.length === 0) return
+  if (ambiguous.length === 0) {
+    updateOverlayScroll(options, optionsThumb)
+    return
+  }
 
   const title = document.createElement('p')
   title.className = 'section-title'
@@ -527,6 +556,7 @@ function renderOptions(): void {
     group.appendChild(visualizationRadio(choice, text))
   }
   options.appendChild(group)
+  updateOverlayScroll(options, optionsThumb)
 }
 
 function selectedCount(): number {
@@ -753,6 +783,7 @@ function render(): void {
     renderOptions()
     updateFooter()
     content.scrollTop = scrollTop
+    updateOverlayScroll(content, listThumb)
     return
   }
 
@@ -764,6 +795,7 @@ function render(): void {
     renderOptions()
     updateFooter()
     content.scrollTop = scrollTop
+    updateOverlayScroll(content, listThumb)
     return
   }
 
@@ -855,6 +887,7 @@ function render(): void {
   renderOptions()
   updateFooter()
   content.scrollTop = scrollTop
+  updateOverlayScroll(content, listThumb)
   restoreFocus(activeWasTree)
 }
 
@@ -1060,4 +1093,6 @@ window.onmessage = (event: MessageEvent<{ pluginMessage?: PluginMessage }>) => {
   }
 }
 
+bindOverlayScroll(content, listThumb)
+bindOverlayScroll(options, optionsThumb)
 post({ type: 'ui-ready' })

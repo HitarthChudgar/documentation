@@ -61,7 +61,7 @@ select {
 .filters,
 .hint,
 .section-head,
-.options,
+.options-wrap,
 .footer {
   flex: 0 0 auto;
 }
@@ -197,12 +197,32 @@ select {
   overflow-x: hidden;
   overflow-y: auto;
   padding: 6px;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
+  scrollbar-width: none;
 }
 
-.list:hover {
-  scrollbar-color: color-mix(in srgb, var(--text) 28%, transparent) var(--bg-secondary);
+.list::-webkit-scrollbar,
+.options::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.scroll-thumb {
+  position: absolute;
+  top: 6px;
+  right: 3px;
+  width: 4px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 28%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.list-wrap:hover .scroll-thumb:not([hidden]),
+.list-wrap:focus-within .scroll-thumb:not([hidden]),
+.options-wrap:hover .scroll-thumb:not([hidden]),
+.options-wrap:focus-within .scroll-thumb:not([hidden]) {
+  opacity: 1;
 }
 
 .list:has(> .empty) {
@@ -407,6 +427,11 @@ select {
   box-shadow: none;
 }
 
+.options-wrap {
+  position: relative;
+  min-height: 0;
+}
+
 .options {
   display: flex;
   flex-direction: column;
@@ -416,6 +441,7 @@ select {
   padding: 8px;
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
+  scrollbar-width: none;
 }
 
 .viz-grid {
@@ -887,7 +913,8 @@ button.primary:active:not(:disabled) {
   .check svg,
   .mode button,
   .filter,
-  .chip {
+  .chip,
+  .scroll-thumb {
     transition-property: background-color, color, box-shadow, opacity, border-color, transform;
     transition-duration: 120ms;
     transition-timing-function: var(--ease-out);
@@ -954,9 +981,13 @@ button.primary:active:not(:disabled) {
         <main id="content" class="list" role="tree" aria-label="Tokens">
           <p class="empty">Loading design tokens…</p>
         </main>
+        <div class="scroll-thumb" id="list-thumb" hidden></div>
       </div>
 
-      <section id="options" class="options" hidden></section>
+      <div class="options-wrap" id="options-wrap" hidden>
+        <section id="options" class="options"></section>
+        <div class="scroll-thumb" id="options-thumb" hidden></div>
+      </div>
 
       <footer class="footer">
         <p id="count" class="status">0 selected</p>
@@ -1010,6 +1041,9 @@ button.primary:active:not(:disabled) {
   var searchInput = document.getElementById("search");
   var content = document.getElementById("content");
   var options = document.getElementById("options");
+  var optionsWrap = document.getElementById("options-wrap");
+  var listThumb = document.getElementById("list-thumb");
+  var optionsThumb = document.getElementById("options-thumb");
   var countLabel = document.getElementById("count");
   var selectionTitle = document.getElementById("selection-title");
   var generateButton = document.getElementById("generate");
@@ -1411,16 +1445,36 @@ button.primary:active:not(:disabled) {
     });
     return card;
   }
+  function updateOverlayScroll(list, thumb) {
+    const overflow = list.scrollHeight - list.clientHeight;
+    if (overflow <= 1) {
+      thumb.hidden = true;
+      return;
+    }
+    thumb.hidden = false;
+    const track = Math.max(list.clientHeight - 12, 0);
+    const thumbHeight = Math.max(24, Math.round(list.clientHeight / list.scrollHeight * track));
+    const maxTop = Math.max(track - thumbHeight, 0);
+    const top = list.scrollTop / overflow * maxTop;
+    thumb.style.height = `${thumbHeight}px`;
+    thumb.style.transform = `translateY(${top}px)`;
+  }
+  function bindOverlayScroll(list, thumb) {
+    const update = () => updateOverlayScroll(list, thumb);
+    list.addEventListener("scroll", update, { passive: true });
+    new ResizeObserver(update).observe(list);
+  }
   function renderOptions() {
     if (!catalog || outputMode === "swatches" || outputMode === "props") {
-      options.hidden = true;
+      optionsWrap.hidden = true;
       options.replaceChildren();
+      optionsThumb.hidden = true;
       return;
     }
     const ambiguous = catalog.variables.filter(
       (variable) => selection().variables.has(variable.id) && variable.inferredKind === "ambiguous"
     );
-    options.hidden = false;
+    optionsWrap.hidden = false;
     options.replaceChildren();
     const presetTitle = document.createElement("p");
     presetTitle.className = "section-title";
@@ -1434,7 +1488,10 @@ button.primary:active:not(:disabled) {
       presetGrid.appendChild(presetCard(preset.id, preset.label));
     }
     options.appendChild(presetGrid);
-    if (ambiguous.length === 0) return;
+    if (ambiguous.length === 0) {
+      updateOverlayScroll(options, optionsThumb);
+      return;
+    }
     const title = document.createElement("p");
     title.className = "section-title";
     title.textContent = "Float visualization";
@@ -1447,6 +1504,7 @@ button.primary:active:not(:disabled) {
       group.appendChild(visualizationRadio(choice, text));
     }
     options.appendChild(group);
+    updateOverlayScroll(options, optionsThumb);
   }
   function selectedCount() {
     if (outputMode === "props") return selectedComponents.length;
@@ -1651,6 +1709,7 @@ button.primary:active:not(:disabled) {
       renderOptions();
       updateFooter();
       content.scrollTop = scrollTop;
+      updateOverlayScroll(content, listThumb);
       return;
     }
     if (catalog.collections.length === 0 && catalog.textStyles.length === 0) {
@@ -1661,6 +1720,7 @@ button.primary:active:not(:disabled) {
       renderOptions();
       updateFooter();
       content.scrollTop = scrollTop;
+      updateOverlayScroll(content, listThumb);
       return;
     }
     if (catalog.collections.length > 0 && filter !== "styles") {
@@ -1745,6 +1805,7 @@ button.primary:active:not(:disabled) {
     renderOptions();
     updateFooter();
     content.scrollTop = scrollTop;
+    updateOverlayScroll(content, listThumb);
     restoreFocus(activeWasTree);
   }
   function currentRequest() {
@@ -1922,6 +1983,8 @@ button.primary:active:not(:disabled) {
       updateFooter();
     }
   };
+  bindOverlayScroll(content, listThumb);
+  bindOverlayScroll(options, optionsThumb);
   post({ type: "ui-ready" });
 })();
 

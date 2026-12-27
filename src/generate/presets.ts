@@ -4,8 +4,10 @@ import type { ColorPreset, VariableInfo } from '../shared/types'
 const TEXT_NAME = /(^|[/.])(text|fg|foreground|icon)([/.]|$)|(^|[-_/])(text|fg|foreground)([-_/]|$)/i
 const BACKGROUND_NAME = /(^|[/.])(bg|background|surface|fill)([/.]|$)|(^|[-_/])(bg|background|surface)([-_/]|$)/i
 const BORDER_NAME = /(^|[/.])(border|stroke|outline|divider)([/.]|$)|(^|[-_/])(border|stroke|outline|divider)([-_/]|$)/i
-const STATE_LEAF = /^(.*?)[-_/](hover|pressed|active|focus|selected|disabled|secondary|tertiary)$/i
-const STATE_PATH = /^(hover|pressed|active|focus|selected|disabled|secondary|tertiary)$/i
+const STATE_LEAF = /^(.*?)[-_/](hover|press|pressed|active|focus|selected|disabled|secondary|tertiary)$/i
+const STATE_PATH = /^(hover|press|pressed|active|focus|selected|disabled|secondary|tertiary)$/i
+const INTERACTIVE_STATE = /^(hover|press|pressed|active|focus|selected|disabled)$/i
+const STATE_ORDER = ['hover', 'press', 'pressed', 'active', 'focus', 'selected', 'disabled', 'secondary', 'tertiary']
 
 export interface BackgroundPresetItem {
   base: VariableInfo
@@ -96,10 +98,27 @@ export function groupBackgroundPresets(variables: VariableInfo[]): BackgroundPre
 
     for (const stateItem of states) consumed.add(stateItem.variable.id)
     consumed.add(variable.id)
-    grouped.push({ base: variable, states })
+    grouped.push({
+      base: variable,
+      states: states.sort((left, right) => stateRank(left.label) - stateRank(right.label)),
+    })
   }
 
   return grouped
+}
+
+function stateRank(label: string): number {
+  const name = label.replace(/^-/, '').toLowerCase()
+  const index = STATE_ORDER.indexOf(name)
+  return index === -1 ? STATE_ORDER.length : index
+}
+
+function isInteractiveState(label: string): boolean {
+  return INTERACTIVE_STATE.test(label.replace(/^-/, ''))
+}
+
+export function groupInteractivePresets(variables: VariableInfo[]): BackgroundPresetItem[] {
+  return groupBackgroundPresets(variables).filter((item) => item.states.some((state) => isInteractiveState(state.label)))
 }
 
 export function enabledPresets(presets: ColorPreset[] | undefined): Set<ColorPreset> {

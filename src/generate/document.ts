@@ -5,7 +5,7 @@ import { createAutoFrame, createText } from './primitives'
 import { SectionLayout, takeChildren } from './layout'
 import { loadChromeFonts } from './fonts'
 import { visualizationFor, type GenerateContext } from './context'
-import { classifyColorPreset, enabledPresets, groupBackgroundPresets } from './presets'
+import { classifyColorPreset, enabledPresets, groupBackgroundPresets, groupInteractivePresets } from './presets'
 import { createColorGroup } from './templates/color'
 import {
   createBackgroundPresetCard,
@@ -167,6 +167,7 @@ function takePresetColors(
   text: VariableInfo[]
   backgrounds: VariableInfo[]
   borders: VariableInfo[]
+  interactive: ReturnType<typeof groupInteractivePresets>
   consumed: Set<string>
 } {
   const presets = enabledPresets(context.request.presets)
@@ -174,6 +175,14 @@ function takePresetColors(
   const backgrounds: VariableInfo[] = []
   const borders: VariableInfo[] = []
   const consumed = new Set<string>()
+  const interactive = presets.has('interactive')
+    ? groupInteractivePresets(variables.filter((variable) => variable.resolvedType === 'COLOR'))
+    : []
+
+  for (const item of interactive) {
+    consumed.add(item.base.id)
+    for (const state of item.states) consumed.add(state.variable.id)
+  }
 
   for (const variable of variables) {
     if (variable.resolvedType !== 'COLOR') continue
@@ -187,7 +196,7 @@ function takePresetColors(
 
   text.sort((left, right) => compareLabels(left.name, right.name))
   borders.sort((left, right) => compareLabels(left.name, right.name))
-  return { text, backgrounds, borders, consumed }
+  return { text, backgrounds, borders, interactive, consumed }
 }
 
 async function placePresetCards(
@@ -227,6 +236,12 @@ async function renderCollectionPresets(
     borderCards.push(await createBorderPresetCard(context, variable, collection))
   }
   await placePresetCards(layout, 'Borders', borderCards)
+
+  const interactiveCards: FrameNode[] = []
+  for (const item of groups.interactive) {
+    interactiveCards.push(await createBackgroundPresetCard(context, item, collection))
+  }
+  await placePresetCards(layout, 'Interactive', interactiveCards)
 
   return groups.consumed
 }

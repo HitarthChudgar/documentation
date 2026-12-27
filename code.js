@@ -808,8 +808,10 @@
   var TEXT_NAME = /(^|[/.])(text|fg|foreground|icon)([/.]|$)|(^|[-_/])(text|fg|foreground)([-_/]|$)/i;
   var BACKGROUND_NAME = /(^|[/.])(bg|background|surface|fill)([/.]|$)|(^|[-_/])(bg|background|surface)([-_/]|$)/i;
   var BORDER_NAME = /(^|[/.])(border|stroke|outline|divider)([/.]|$)|(^|[-_/])(border|stroke|outline|divider)([-_/]|$)/i;
-  var STATE_LEAF = /^(.*?)[-_/](hover|pressed|active|focus|selected|disabled|secondary|tertiary)$/i;
-  var STATE_PATH = /^(hover|pressed|active|focus|selected|disabled|secondary|tertiary)$/i;
+  var STATE_LEAF = /^(.*?)[-_/](hover|press|pressed|active|focus|selected|disabled|secondary|tertiary)$/i;
+  var STATE_PATH = /^(hover|press|pressed|active|focus|selected|disabled|secondary|tertiary)$/i;
+  var INTERACTIVE_STATE = /^(hover|press|pressed|active|focus|selected|disabled)$/i;
+  var STATE_ORDER = ["hover", "press", "pressed", "active", "focus", "selected", "disabled", "secondary", "tertiary"];
   function hasScope2(scopes, scope) {
     return scopes.includes(scope);
   }
@@ -875,9 +877,23 @@
       }).filter((entry) => entry !== null);
       for (const stateItem of states) consumed.add(stateItem.variable.id);
       consumed.add(variable.id);
-      grouped.push({ base: variable, states });
+      grouped.push({
+        base: variable,
+        states: states.sort((left, right) => stateRank(left.label) - stateRank(right.label))
+      });
     }
     return grouped;
+  }
+  function stateRank(label) {
+    const name = label.replace(/^-/, "").toLowerCase();
+    const index = STATE_ORDER.indexOf(name);
+    return index === -1 ? STATE_ORDER.length : index;
+  }
+  function isInteractiveState(label) {
+    return INTERACTIVE_STATE.test(label.replace(/^-/, ""));
+  }
+  function groupInteractivePresets(variables) {
+    return groupBackgroundPresets(variables).filter((item) => item.states.some((state) => isInteractiveState(state.label)));
   }
   function enabledPresets(presets) {
     return new Set(presets ?? []);
@@ -2468,6 +2484,11 @@
     const backgrounds = [];
     const borders = [];
     const consumed = /* @__PURE__ */ new Set();
+    const interactive = presets.has("interactive") ? groupInteractivePresets(variables.filter((variable) => variable.resolvedType === "COLOR")) : [];
+    for (const item of interactive) {
+      consumed.add(item.base.id);
+      for (const state of item.states) consumed.add(state.variable.id);
+    }
     for (const variable of variables) {
       if (variable.resolvedType !== "COLOR") continue;
       const kind = classifyColorPreset(variable);
@@ -2479,7 +2500,7 @@
     }
     text.sort((left, right) => compareLabels(left.name, right.name));
     borders.sort((left, right) => compareLabels(left.name, right.name));
-    return { text, backgrounds, borders, consumed };
+    return { text, backgrounds, borders, interactive, consumed };
   }
   async function placePresetCards(layout, title, cards) {
     if (cards.length === 0) return;
@@ -2505,6 +2526,11 @@
       borderCards.push(await createBorderPresetCard(context, variable, collection));
     }
     await placePresetCards(layout, "Borders", borderCards);
+    const interactiveCards = [];
+    for (const item of groups.interactive) {
+      interactiveCards.push(await createBackgroundPresetCard(context, item, collection));
+    }
+    await placePresetCards(layout, "Interactive", interactiveCards);
     return groups.consumed;
   }
   async function renderStyleTree(layout, context, node) {

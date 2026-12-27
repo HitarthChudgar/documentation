@@ -57,6 +57,7 @@ const PRESET_OPTIONS: Array<{ id: ColorPreset; label: string }> = [
   { id: 'text', label: 'Text colors' },
   { id: 'background', label: 'Backgrounds' },
   { id: 'border', label: 'Borders' },
+  { id: 'interactive', label: 'Interactive' },
 ]
 
 function post(message: unknown): void {
@@ -440,10 +441,10 @@ function presetPreview(id: ColorPreset): HTMLDivElement {
       specimen.className = 'lofi-fox'
       specimen.textContent = 'Aa'
       col.appendChild(specimen)
-    } else if (id === 'background') {
+    } else if (id === 'background' || id === 'interactive') {
       const surface = document.createElement('div')
       surface.className = 'lofi-surface'
-      surface.innerHTML = '<em>Aa</em><span><i></i><i></i></span>'
+      surface.innerHTML = id === 'interactive' ? '<em>Aa</em><span><i></i><i></i><i></i></span>' : '<em>Aa</em><span><i></i><i></i></span>'
       col.appendChild(surface)
     } else {
       const border = document.createElement('div')

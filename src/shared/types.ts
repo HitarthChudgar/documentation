@@ -101,7 +101,7 @@ export interface ComponentPropsInfo {
   props: ComponentPropInfo[]
 }
 
-export type ColorPreset = 'text' | 'background' | 'border'
+export type ColorPreset = 'text' | 'background' | 'border' | 'interactive'
 
 export interface GenerateRequest {
   variableIds: string[]

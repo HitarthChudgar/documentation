@@ -656,12 +656,20 @@ select {
   background: #d4d4d4;
 }
 
+.lofi-surface i + i + i {
+  background: #c8c8c8;
+}
+
 .lofi-col.dark .lofi-surface i {
   background: #4a4a4a;
 }
 
 .lofi-col.dark .lofi-surface i + i {
   background: #555;
+}
+
+.lofi-col.dark .lofi-surface i + i + i {
+  background: #606060;
 }
 
 .lofi-border {

@@ -661,12 +661,20 @@ select {
   background: #d4d4d4;
 }
 
+.lofi-surface i + i + i {
+  background: #c8c8c8;
+}
+
 .lofi-col.dark .lofi-surface i {
   background: #4a4a4a;
 }
 
 .lofi-col.dark .lofi-surface i + i {
   background: #555;
+}
+
+.lofi-col.dark .lofi-surface i + i + i {
+  background: #606060;
 }
 
 .lofi-border {
@@ -1075,7 +1083,8 @@ button.primary:active:not(:disabled) {
   var PRESET_OPTIONS = [
     { id: "text", label: "Text colors" },
     { id: "background", label: "Backgrounds" },
-    { id: "border", label: "Borders" }
+    { id: "border", label: "Borders" },
+    { id: "interactive", label: "Interactive" }
   ];
   function post(message) {
     parent.postMessage({ pluginMessage: message }, "*");
@@ -1403,10 +1412,10 @@ button.primary:active:not(:disabled) {
         specimen.className = "lofi-fox";
         specimen.textContent = "Aa";
         col.appendChild(specimen);
-      } else if (id === "background") {
+      } else if (id === "background" || id === "interactive") {
         const surface = document.createElement("div");
         surface.className = "lofi-surface";
-        surface.innerHTML = "<em>Aa</em><span><i></i><i></i></span>";
+        surface.innerHTML = id === "interactive" ? "<em>Aa</em><span><i></i><i></i><i></i></span>" : "<em>Aa</em><span><i></i><i></i></span>";
         col.appendChild(surface);
       } else {
         const border = document.createElement("div");

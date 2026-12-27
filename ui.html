@@ -77,7 +77,7 @@ select {
 .mode button {
   flex: 1 1 0;
   min-height: 30px;
-  padding: 0 8px;
+  padding: 0 6px;
   border-radius: 10px;
   color: var(--text-tertiary);
   font-weight: 500;
@@ -418,22 +418,38 @@ select {
   background: var(--bg-secondary);
 }
 
-.option-row {
+.viz-grid {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 28px;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.option-row select {
-  max-width: 132px;
-  min-height: 24px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 6px;
+.viz-option {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 28px;
+  padding: 6px 8px;
+  border-radius: 8px;
   background: var(--bg);
-  outline: none;
+  box-shadow: inset 0 0 0 1px var(--border);
+  text-align: left;
+}
+
+.viz-option[aria-checked='true'] {
+  background: color-mix(in srgb, var(--brand) 10%, var(--bg));
+  box-shadow: inset 0 0 0 1.5px var(--brand);
+}
+
+.viz-option[aria-checked='true'] .preset-radio {
+  border-color: var(--brand);
+  background: radial-gradient(circle, var(--brand) 0 4px, transparent 4.5px);
+}
+
+.viz-name {
+  min-width: 0;
 }
 
 .preset-grid {
@@ -660,6 +676,98 @@ select {
   background: #ec2d9e;
 }
 
+.props-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 2px 8px;
+}
+
+.props-title {
+  margin: 0;
+  padding: 0 6px;
+  font-weight: 500;
+}
+
+.props-table {
+  display: grid;
+  grid-template-columns: minmax(64px, 0.8fr) minmax(0, 1.5fr) minmax(64px, 0.9fr);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.props-row {
+  display: contents;
+}
+
+.props-row > * {
+  min-width: 0;
+  padding: 8px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.props-row > *:nth-child(3n) {
+  border-right: 0;
+}
+
+.props-row:last-child > * {
+  border-bottom: 0;
+}
+
+.props-row.header > * {
+  background: var(--bg-secondary);
+  color: var(--text-tertiary);
+  font-weight: 500;
+}
+
+.props-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.props-values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.props-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.props-badge {
+  display: inline-flex;
+  max-width: 100%;
+  min-height: 18px;
+  align-items: center;
+  padding: 1px 6px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.props-sep {
+  color: var(--text-secondary);
+}
+
+.props-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 8px;
+  color: var(--text-secondary);
+}
+
 .footer {
   display: flex;
   flex-direction: column;
@@ -713,8 +821,8 @@ button:disabled {
 
 button:focus-visible,
 .search:focus,
-.option-row select:focus-visible,
-.preset-card:focus-visible {
+.preset-card:focus-visible,
+.viz-option:focus-visible {
   box-shadow: 0 0 0 1px var(--brand);
 }
 
@@ -740,12 +848,14 @@ button:focus-visible,
   .filter:hover:not([aria-selected='true']),
   .mode button:hover:not([aria-selected='true']),
   .chip:hover:not([aria-pressed='true']),
-  .preset-card:hover:not(:disabled) {
+  .preset-card:hover:not(:disabled),
+  .viz-option:hover:not(:disabled) {
     background: var(--bg-hover);
     color: var(--text);
   }
 
-  .preset-card[aria-checked='true']:hover:not(:disabled) {
+  .preset-card[aria-checked='true']:hover:not(:disabled),
+  .viz-option[aria-checked='true']:hover:not(:disabled) {
     background: color-mix(in srgb, var(--brand) 14%, var(--bg));
     color: var(--text);
   }
@@ -811,6 +921,7 @@ button.primary:active:not(:disabled) {
       <div class="mode" role="tablist" aria-label="Output">
         <button id="mode-docs" type="button" role="tab" aria-selected="true" data-mode="documentation">Documentation</button>
         <button id="mode-swatches" type="button" role="tab" aria-selected="false" data-mode="swatches">Swatches</button>
+        <button id="mode-props" type="button" role="tab" aria-selected="false" data-mode="props">Props</button>
       </div>
 
       <div class="search-wrap">
@@ -907,8 +1018,11 @@ button.primary:active:not(:disabled) {
   var expandToggleButton = document.getElementById("expand-toggle");
   var docsModeButton = document.getElementById("mode-docs");
   var swatchModeButton = document.getElementById("mode-swatches");
+  var propsModeButton = document.getElementById("mode-props");
   var filters = document.getElementById("filters");
   var swatchHint = document.getElementById("swatch-hint");
+  var searchWrap = document.querySelector(".search-wrap");
+  var sectionHead = document.querySelector(".section-head");
   var filterButtons = Array.from(document.querySelectorAll(".filter"));
   var catalog = null;
   var query = "";
@@ -920,7 +1034,8 @@ button.primary:active:not(:disabled) {
     documentation: { variables: /* @__PURE__ */ new Set(), styles: /* @__PURE__ */ new Set(), modes: /* @__PURE__ */ new Map() },
     swatches: { variables: /* @__PURE__ */ new Set(), styles: /* @__PURE__ */ new Set(), modes: /* @__PURE__ */ new Map() }
   };
-  var visualizations = /* @__PURE__ */ new Map();
+  var selectedComponents = [];
+  var floatVisualization = "number";
   var expanded = /* @__PURE__ */ new Set();
   var selectedPreset = null;
   var PRESET_OPTIONS = [
@@ -932,7 +1047,7 @@ button.primary:active:not(:disabled) {
     parent.postMessage({ pluginMessage: message }, "*");
   }
   function selection() {
-    return selections[outputMode];
+    return selections[outputMode === "swatches" ? "swatches" : "documentation"];
   }
   function matches(text) {
     return text.toLowerCase().includes(query);
@@ -1215,40 +1330,28 @@ button.primary:active:not(:disabled) {
     ["radius", "Radius"],
     ["text", "Text"]
   ];
-  function visualizationValue(variableId) {
-    return visualizations.get(variableId) ?? "number";
-  }
-  function visualizationSelect(value, onChange) {
-    const select = document.createElement("select");
-    select.disabled = generating;
-    if (value === "mixed") {
-      const mixed = document.createElement("option");
-      mixed.value = "mixed";
-      mixed.textContent = "Mixed";
-      mixed.disabled = true;
-      select.appendChild(mixed);
-    }
-    for (const [choice, text] of VISUALIZATION_CHOICES) {
-      const option = document.createElement("option");
-      option.value = choice;
-      option.textContent = text;
-      select.appendChild(option);
-    }
-    select.value = value;
-    select.addEventListener("change", () => {
-      if (select.value === "mixed") return;
-      onChange(select.value);
-    });
-    return select;
-  }
-  function optionRow(labelText, select) {
-    const line = document.createElement("div");
-    line.className = "option-row";
+  function visualizationRadio(value, labelText) {
+    const selected = floatVisualization === value;
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = "viz-option";
+    option.disabled = generating;
+    option.setAttribute("role", "radio");
+    option.setAttribute("aria-checked", selected ? "true" : "false");
+    option.setAttribute("aria-label", labelText);
+    const radio = document.createElement("span");
+    radio.className = "preset-radio";
+    radio.setAttribute("aria-hidden", "true");
     const label = document.createElement("span");
-    label.className = "label";
+    label.className = "viz-name";
     label.textContent = labelText;
-    line.append(label, select);
-    return line;
+    option.append(radio, label);
+    option.addEventListener("click", () => {
+      if (generating) return;
+      floatVisualization = value;
+      renderOptions();
+    });
+    return option;
   }
   function presetPreview(id) {
     const preview = document.createElement("div");
@@ -1309,7 +1412,7 @@ button.primary:active:not(:disabled) {
     return card;
   }
   function renderOptions() {
-    if (!catalog || outputMode === "swatches") {
+    if (!catalog || outputMode === "swatches" || outputMode === "props") {
       options.hidden = true;
       options.replaceChildren();
       return;
@@ -1336,35 +1439,27 @@ button.primary:active:not(:disabled) {
     title.className = "section-title";
     title.textContent = "Float visualization";
     options.appendChild(title);
-    const shared = ambiguous.every((variable) => visualizationValue(variable.id) === visualizationValue(ambiguous[0].id)) ? visualizationValue(ambiguous[0].id) : "mixed";
-    options.appendChild(
-      optionRow(
-        "All",
-        visualizationSelect(shared, (value) => {
-          for (const variable of ambiguous) visualizations.set(variable.id, value);
-          renderOptions();
-        })
-      )
-    );
-    for (const variable of ambiguous) {
-      options.appendChild(
-        optionRow(
-          variable.name,
-          visualizationSelect(visualizationValue(variable.id), (value) => {
-            visualizations.set(variable.id, value);
-            renderOptions();
-          })
-        )
-      );
+    const group = document.createElement("div");
+    group.className = "viz-grid";
+    group.setAttribute("role", "radiogroup");
+    group.setAttribute("aria-label", "Float visualization");
+    for (const [choice, text] of VISUALIZATION_CHOICES) {
+      group.appendChild(visualizationRadio(choice, text));
     }
+    options.appendChild(group);
   }
   function selectedCount() {
+    if (outputMode === "props") return selectedComponents.length;
     if (outputMode === "swatches") {
       return catalog?.variables.filter((variable) => selection().variables.has(variable.id) && variable.resolvedType === "COLOR").length ?? 0;
     }
     return selection().variables.size + selection().styles.size;
   }
   function updateSelectionTitle() {
+    if (outputMode === "props") {
+      selectionTitle.textContent = "Component";
+      return;
+    }
     if (outputMode === "swatches") {
       selectionTitle.textContent = "Colors";
       return;
@@ -1374,8 +1469,10 @@ button.primary:active:not(:disabled) {
   function actionLabel() {
     const total = selectedCount();
     if (generating) {
+      if (outputMode === "props") return "Generating props table\u2026";
       return outputMode === "swatches" ? "Generating swatches\u2026" : "Generating documentation\u2026";
     }
+    if (outputMode === "props") return total === 0 ? "Select a component" : total === 1 ? "Generate props table" : `Generate ${total} tables`;
     if (total === 0) return outputMode === "swatches" ? "Select colors" : "Select tokens";
     if (outputMode === "swatches") return `Generate ${total} swatches`;
     return `Generate ${total} selected`;
@@ -1388,12 +1485,15 @@ button.primary:active:not(:disabled) {
     searchInput.disabled = busy;
     docsModeButton.disabled = busy;
     swatchModeButton.disabled = busy;
+    propsModeButton.disabled = busy;
     for (const button of filterButtons) button.disabled = busy;
     content.classList.toggle("busy", busy);
   }
   function updateFooter() {
     const total = selectedCount();
-    if (!generating) countLabel.textContent = `${total} selected`;
+    if (!generating) {
+      countLabel.textContent = outputMode === "props" ? `${total} component${total === 1 ? "" : "s"}` : `${total} selected`;
+    }
     generateButton.disabled = generating || total === 0;
     if (generating) {
       generateButton.innerHTML = `<span class="spinner" aria-hidden="true"></span>${actionLabel()}`;
@@ -1457,6 +1557,78 @@ button.primary:active:not(:disabled) {
     expandToggleButton.textContent = collapse ? "Collapse all" : "Expand all";
     expandToggleButton.setAttribute("aria-pressed", collapse ? "true" : "false");
   }
+  function splitValues(value) {
+    const parts = value.split(" | ").map((part) => part.trim()).filter((part) => part.length > 0);
+    return parts.length > 0 ? parts : ["\u2014"];
+  }
+  function appendBadges(parent2, values) {
+    const wrap = document.createElement("span");
+    wrap.className = "props-values";
+    values.forEach((value, index) => {
+      const badge = document.createElement("span");
+      badge.className = "props-badge";
+      badge.textContent = value;
+      badge.title = value;
+      if (index === 0) {
+        wrap.appendChild(badge);
+        return;
+      }
+      const pair = document.createElement("span");
+      pair.className = "props-pair";
+      const sep = document.createElement("span");
+      sep.className = "props-sep";
+      sep.textContent = "|";
+      pair.appendChild(sep);
+      pair.appendChild(badge);
+      wrap.appendChild(pair);
+    });
+    parent2.appendChild(wrap);
+  }
+  function renderProps() {
+    content.replaceChildren();
+    if (selectedComponents.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "empty";
+      empty.textContent = "Select a component, component set, or instance on the canvas.";
+      content.appendChild(empty);
+      return;
+    }
+    for (const component of selectedComponents) {
+      const block = document.createElement("section");
+      block.className = "props-block";
+      const title = document.createElement("p");
+      title.className = "props-title";
+      title.textContent = component.name;
+      block.appendChild(title);
+      const table = document.createElement("div");
+      table.className = "props-table";
+      const header = document.createElement("div");
+      header.className = "props-row header";
+      header.innerHTML = "<span>Prop</span><span>Type</span><span>Default</span>";
+      table.appendChild(header);
+      if (component.props.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "props-empty";
+        empty.textContent = "No component properties";
+        table.appendChild(empty);
+      } else {
+        for (const prop of component.props) {
+          const row2 = document.createElement("div");
+          row2.className = "props-row";
+          const name = document.createElement("span");
+          name.className = "props-name";
+          name.textContent = prop.name;
+          name.title = prop.name;
+          row2.appendChild(name);
+          appendBadges(row2, splitValues(prop.type));
+          appendBadges(row2, splitValues(prop.defaultValue));
+          table.appendChild(row2);
+        }
+      }
+      block.appendChild(table);
+      content.appendChild(block);
+    }
+  }
   function render() {
     if (!catalog) return;
     const scrollTop = content.scrollTop;
@@ -1464,13 +1636,23 @@ button.primary:active:not(:disabled) {
     content.replaceChildren();
     docsModeButton.setAttribute("aria-selected", outputMode === "documentation" ? "true" : "false");
     swatchModeButton.setAttribute("aria-selected", outputMode === "swatches" ? "true" : "false");
-    filters.hidden = outputMode === "swatches";
+    propsModeButton.setAttribute("aria-selected", outputMode === "props" ? "true" : "false");
+    filters.hidden = outputMode !== "documentation";
     swatchHint.hidden = outputMode !== "swatches";
+    searchWrap.hidden = outputMode === "props";
+    sectionHead.hidden = outputMode === "props";
     for (const button of filterButtons) {
       button.setAttribute("aria-selected", button.dataset.filter === filter ? "true" : "false");
     }
     updateSelectionTitle();
     updateExpandToggle();
+    if (outputMode === "props") {
+      renderProps();
+      renderOptions();
+      updateFooter();
+      content.scrollTop = scrollTop;
+      return;
+    }
     if (catalog.collections.length === 0 && catalog.textStyles.length === 0) {
       const empty = document.createElement("p");
       empty.className = "empty";
@@ -1574,13 +1756,21 @@ button.primary:active:not(:disabled) {
       }
     }
     const variableIds = outputMode === "swatches" ? [...selection().variables].filter((id) => catalog?.variables.find((variable) => variable.id === id)?.resolvedType === "COLOR") : [...selection().variables];
+    const visualizations = {};
+    if (catalog && outputMode === "documentation") {
+      for (const variable of catalog.variables) {
+        if (selection().variables.has(variable.id) && variable.inferredKind === "ambiguous") {
+          visualizations[variable.id] = floatVisualization;
+        }
+      }
+    }
     return {
       variableIds,
-      textStyleIds: outputMode === "swatches" ? [] : [...selection().styles],
+      textStyleIds: outputMode === "documentation" ? [...selection().styles] : [],
       modeIdsByCollection,
-      visualizations: Object.fromEntries(visualizations),
+      visualizations,
       outputMode,
-      presets: outputMode === "swatches" || !selectedPreset ? [] : [selectedPreset]
+      presets: outputMode === "documentation" && selectedPreset ? [selectedPreset] : []
     };
   }
   function focusRow(rowElement) {
@@ -1679,6 +1869,11 @@ button.primary:active:not(:disabled) {
     filter = "color";
     render();
   });
+  propsModeButton.addEventListener("click", () => {
+    if (generating) return;
+    outputMode = "props";
+    render();
+  });
   for (const button of filterButtons) {
     button.addEventListener("click", () => {
       if (generating) return;
@@ -1694,6 +1889,11 @@ button.primary:active:not(:disabled) {
   window.onmessage = (event) => {
     const message = event.data.pluginMessage;
     if (!message) return;
+    if (message.type === "component-selection") {
+      selectedComponents = message.components;
+      if (outputMode === "props") render();
+      return;
+    }
     if (message.type === "catalog") {
       catalog = message.catalog;
       setBusy(false);

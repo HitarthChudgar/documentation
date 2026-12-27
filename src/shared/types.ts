@@ -86,7 +86,20 @@ export interface Catalog {
   textStyles: TextStyleInfo[]
 }
 
-export type OutputMode = 'documentation' | 'swatches'
+export type OutputMode = 'documentation' | 'swatches' | 'props'
+
+export interface ComponentPropInfo {
+  name: string
+  kind: string
+  type: string
+  defaultValue: string
+}
+
+export interface ComponentPropsInfo {
+  id: string
+  name: string
+  props: ComponentPropInfo[]
+}
 
 export type ColorPreset = 'text' | 'background' | 'border'
 
@@ -101,6 +114,7 @@ export interface GenerateRequest {
 
 export type PluginMessage =
   | { type: 'catalog'; catalog: Catalog }
+  | { type: 'component-selection'; components: ComponentPropsInfo[] }
   | { type: 'progress'; message: string }
   | { type: 'error'; message: string }
   | { type: 'done'; refreshed: boolean }

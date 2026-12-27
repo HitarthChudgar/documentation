@@ -445,6 +445,126 @@
     return items;
   }
 
+  // src/data/components.ts
+  var TYPE_LABELS = {
+    BOOLEAN: "Boolean",
+    TEXT: "Text",
+    INSTANCE_SWAP: "Instance swap",
+    VARIANT: "Variant",
+    SLOT: "Slot"
+  };
+  function displayName(raw) {
+    const hash = raw.indexOf("#");
+    return hash === -1 ? raw : raw.slice(0, hash);
+  }
+  function formatDefault(value) {
+    if (typeof value === "boolean") return value ? "True" : "False";
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed : "\u2014";
+  }
+  function joinTypes(values) {
+    const unique = [];
+    for (const value of values) {
+      const trimmed = value.trim();
+      if (trimmed.length === 0 || unique.includes(trimmed)) continue;
+      unique.push(trimmed);
+    }
+    return unique.length > 0 ? unique.join(" | ") : "\u2014";
+  }
+  async function resolveInstanceName(key, preferredType) {
+    if (!key) return "\u2014";
+    const tryComponent = preferredType !== "COMPONENT_SET";
+    const trySet = preferredType !== "COMPONENT";
+    if (tryComponent) {
+      try {
+        const component = await figma.importComponentByKeyAsync(key);
+        return component.name;
+      } catch {
+      }
+    }
+    if (trySet) {
+      try {
+        const set = await figma.importComponentSetByKeyAsync(key);
+        return set.name;
+      } catch {
+      }
+    }
+    return key;
+  }
+  async function resolvePreferredNames(values) {
+    if (!values || values.length === 0) return [];
+    const names = [];
+    for (const value of values) {
+      names.push(await resolveInstanceName(value.key, value.type));
+    }
+    return names;
+  }
+  async function typeLabel(definition, defaultValue) {
+    if (definition.type === "VARIANT") {
+      const options = definition.variantOptions ?? [];
+      return joinTypes(options.length > 0 ? options : [defaultValue]);
+    }
+    if (definition.type === "BOOLEAN") return "True | False";
+    if (definition.type === "INSTANCE_SWAP" || definition.type === "SLOT") {
+      const names = await resolvePreferredNames(definition.preferredValues);
+      if (defaultValue !== "\u2014" && !names.includes(defaultValue)) names.unshift(defaultValue);
+      if (names.length > 0) return joinTypes(names);
+    }
+    return TYPE_LABELS[definition.type];
+  }
+  async function readProps(node) {
+    const definitions = node.componentPropertyDefinitions;
+    const props = [];
+    for (const [rawName, definition] of Object.entries(definitions)) {
+      let defaultValue = formatDefault(definition.defaultValue);
+      if (definition.type === "INSTANCE_SWAP" && typeof definition.defaultValue === "string") {
+        defaultValue = await resolveInstanceName(definition.defaultValue);
+      }
+      props.push({
+        name: displayName(rawName),
+        kind: TYPE_LABELS[definition.type],
+        type: await typeLabel(definition, defaultValue),
+        defaultValue
+      });
+    }
+    return props.sort((left, right) => {
+      if (left.kind === "Variant" && right.kind !== "Variant") return -1;
+      if (right.kind === "Variant" && left.kind !== "Variant") return 1;
+      return compareLabels(left.name, right.name);
+    });
+  }
+  async function componentFromNode(node) {
+    let current = node;
+    while (current && current.type !== "PAGE" && current.type !== "DOCUMENT") {
+      if (current.type === "COMPONENT_SET") return current;
+      if (current.type === "COMPONENT") {
+        return current.parent?.type === "COMPONENT_SET" ? current.parent : current;
+      }
+      if (current.type === "INSTANCE") {
+        const main = await current.getMainComponentAsync();
+        if (!main) return null;
+        return main.parent?.type === "COMPONENT_SET" ? main.parent : main;
+      }
+      current = current.parent;
+    }
+    return null;
+  }
+  async function collectSelectedComponents() {
+    const seen = /* @__PURE__ */ new Set();
+    const components = [];
+    for (const node of figma.currentPage.selection) {
+      const component = await componentFromNode(node);
+      if (!component || seen.has(component.id)) continue;
+      seen.add(component.id);
+      components.push({
+        id: component.id,
+        name: component.name,
+        props: await readProps(component)
+      });
+    }
+    return components;
+  }
+
   // src/generate/constants.ts
   var PLUGIN_DATA_KEY = "ds-docs";
   var ROOT_MARKER = "root";
@@ -886,7 +1006,7 @@
     if (hyphen > 0) return { prefix: name.slice(0, hyphen + 1), accent: name.slice(hyphen + 1) };
     return { prefix: "", accent: name };
   }
-  function displayName(info, modeId) {
+  function displayName2(info, modeId) {
     return info.valuesByMode[modeId]?.aliasName ?? info.name;
   }
   function createDiamond() {
@@ -913,7 +1033,7 @@
     const name = createAutoFrame("Name", "HORIZONTAL");
     name.itemSpacing = 0;
     name.counterAxisAlignItems = "CENTER";
-    const parts = splitDisplayName(displayName(info, modeId));
+    const parts = splitDisplayName(displayName2(info, modeId));
     if (parts.prefix) {
       name.appendChild(
         await createText({
@@ -2496,6 +2616,228 @@
     layout.finish();
   }
 
+  // src/generate/props.ts
+  var TABLE_WIDTH = 760;
+  var PROP_WIDTH = 168;
+  var TYPE_WIDTH = 400;
+  var DEFAULT_WIDTH = 192;
+  function splitValues(value) {
+    const parts = value.split(" | ").map((part) => part.trim()).filter((part) => part.length > 0);
+    return parts.length > 0 ? parts : ["\u2014"];
+  }
+  function setGridStroke(node, edges) {
+    node.strokes = [solidPaint(COLORS.line)];
+    node.strokeTopWeight = 0;
+    node.strokeLeftWeight = 0;
+    node.strokeRightWeight = edges.right ? 1 : 0;
+    node.strokeBottomWeight = edges.bottom ? 1 : 0;
+  }
+  async function createBadge(label) {
+    const badge = createAutoFrame("Badge", "HORIZONTAL");
+    badge.paddingLeft = 8;
+    badge.paddingRight = 8;
+    badge.paddingTop = 3;
+    badge.paddingBottom = 3;
+    badge.cornerRadius = 6;
+    badge.counterAxisAlignItems = "CENTER";
+    setFill(badge, COLORS.track);
+    badge.appendChild(
+      await createText({
+        name: "Label",
+        characters: label,
+        size: 12,
+        color: COLORS.muted
+      })
+    );
+    return badge;
+  }
+  async function createSeparator() {
+    return createText({
+      name: "Sep",
+      characters: "|",
+      size: 12,
+      color: COLORS.muted
+    });
+  }
+  async function createValueGroup(values, width) {
+    const group = createAutoFrame("Values", "HORIZONTAL");
+    group.itemSpacing = 6;
+    group.counterAxisSpacing = 6;
+    group.counterAxisAlignItems = "CENTER";
+    lockWidthHugHeight(group, width);
+    group.layoutWrap = "WRAP";
+    for (const [index, value] of values.entries()) {
+      if (index === 0) {
+        group.appendChild(await createBadge(value));
+        continue;
+      }
+      const pair = createAutoFrame("Pair", "HORIZONTAL");
+      pair.itemSpacing = 6;
+      pair.counterAxisAlignItems = "CENTER";
+      pair.appendChild(await createSeparator());
+      pair.appendChild(await createBadge(value));
+      group.appendChild(pair);
+    }
+    lockWidthHugHeight(group, width);
+    group.layoutWrap = "WRAP";
+    return group;
+  }
+  async function createCell(options) {
+    const cell = createAutoFrame(options.name, "VERTICAL");
+    cell.paddingTop = 10;
+    cell.paddingBottom = 10;
+    cell.paddingLeft = 12;
+    cell.paddingRight = 12;
+    cell.primaryAxisAlignItems = "CENTER";
+    lockWidthHugHeight(cell, options.width);
+    if (options.header) setFill(cell, COLORS.row);
+    setGridStroke(cell, { right: !options.lastCol, bottom: !options.lastRow });
+    cell.appendChild(options.content);
+    return cell;
+  }
+  function fillRowHeight(row) {
+    const cells = row.children.filter((child) => child.type === "FRAME");
+    let height = 1;
+    for (const cell of cells) {
+      height = Math.max(height, cell.height);
+    }
+    for (const cell of cells) {
+      const width = cell.width;
+      cell.layoutAlign = "INHERIT";
+      cell.resize(width, height);
+      cell.counterAxisSizingMode = "FIXED";
+      cell.primaryAxisSizingMode = "FIXED";
+    }
+  }
+  async function createHeader3() {
+    const header = createAutoFrame("Header", "HORIZONTAL");
+    lockWidthHugHeight(header, TABLE_WIDTH);
+    const labels = [
+      { name: "Prop", width: PROP_WIDTH, lastCol: false },
+      { name: "Type", width: TYPE_WIDTH, lastCol: false },
+      { name: "Default", width: DEFAULT_WIDTH, lastCol: true }
+    ];
+    for (const label of labels) {
+      const cell = await createCell({
+        name: "Cell",
+        width: label.width,
+        header: true,
+        lastCol: label.lastCol,
+        lastRow: false,
+        content: await createText({
+          name: "Label",
+          characters: label.name,
+          size: 12,
+          color: COLORS.faint
+        })
+      });
+      header.appendChild(cell);
+    }
+    fillRowHeight(header);
+    return header;
+  }
+  async function createRow2(prop, lastRow) {
+    const row = createAutoFrame("Row", "HORIZONTAL");
+    lockWidthHugHeight(row, TABLE_WIDTH);
+    const cells = [
+      await createCell({
+        name: "Cell",
+        width: PROP_WIDTH,
+        lastCol: false,
+        lastRow,
+        content: await createText({
+          name: "Prop",
+          characters: prop.name,
+          font: FONTS.medium,
+          size: 13,
+          width: PROP_WIDTH - 24
+        })
+      }),
+      await createCell({
+        name: "Cell",
+        width: TYPE_WIDTH,
+        lastCol: false,
+        lastRow,
+        content: await createValueGroup(splitValues(prop.type), TYPE_WIDTH - 24)
+      }),
+      await createCell({
+        name: "Cell",
+        width: DEFAULT_WIDTH,
+        lastCol: true,
+        lastRow,
+        content: await createValueGroup(splitValues(prop.defaultValue), DEFAULT_WIDTH - 24)
+      })
+    ];
+    for (const cell of cells) {
+      row.appendChild(cell);
+    }
+    fillRowHeight(row);
+    return row;
+  }
+  async function createComponentTable(component) {
+    const block = createAutoFrame("Component", "VERTICAL");
+    block.itemSpacing = 12;
+    block.appendChild(
+      await createText({
+        name: "Title",
+        characters: component.name,
+        font: FONTS.semibold,
+        size: 18
+      })
+    );
+    const table = createAutoFrame("Table", "VERTICAL");
+    table.cornerRadius = 12;
+    table.clipsContent = true;
+    setFill(table, COLORS.surface);
+    table.strokes = [solidPaint(COLORS.line)];
+    table.strokeWeight = 1;
+    lockWidthHugHeight(table, TABLE_WIDTH);
+    table.appendChild(await createHeader3());
+    if (component.props.length === 0) {
+      const empty = createAutoFrame("Row", "HORIZONTAL");
+      empty.paddingTop = 12;
+      empty.paddingBottom = 12;
+      empty.paddingLeft = 12;
+      empty.paddingRight = 12;
+      lockWidthHugHeight(empty, TABLE_WIDTH);
+      empty.appendChild(
+        await createText({
+          name: "Empty",
+          characters: "No component properties",
+          size: 13,
+          color: COLORS.muted
+        })
+      );
+      table.appendChild(empty);
+    } else {
+      for (const [index, prop] of component.props.entries()) {
+        table.appendChild(await createRow2(prop, index === component.props.length - 1));
+      }
+    }
+    block.appendChild(table);
+    return block;
+  }
+  async function buildPropsDocumentation(root, components) {
+    await loadChromeFonts();
+    root.name = "Component Props";
+    setFill(root, COLORS.canvas);
+    const layout = new SectionLayout(root, PAGE_PADDING, TABLE_WIDTH);
+    layout.place(
+      await createText({
+        name: "Title",
+        characters: "Component props",
+        font: FONTS.bold,
+        size: 32
+      })
+    );
+    layout.nextRow(24);
+    for (const component of components) {
+      layout.place(await createComponentTable(component));
+      layout.nextRow(32);
+    }
+    layout.finish();
+  }
+
   // src/generate/refresh.ts
   function stampRoot(root) {
     root.setPluginData(PLUGIN_DATA_KEY, ROOT_MARKER);
@@ -2542,7 +2884,49 @@
     const catalog = await collectCatalog();
     figma.ui.postMessage({ type: "catalog", catalog });
   }
+  async function sendComponentSelection() {
+    const components = await collectSelectedComponents();
+    figma.ui.postMessage({ type: "component-selection", components });
+  }
+  async function finishRoot(root, message) {
+    stampRoot(root);
+    const parent = root.parent;
+    if (parent && parent.type === "PAGE" && parent.id !== figma.currentPage.id) {
+      await figma.setCurrentPageAsync(parent);
+    }
+    figma.currentPage.selection = [root];
+    figma.viewport.scrollAndZoomIntoView([root]);
+    figma.notify(message);
+    figma.ui.postMessage({ type: "done", refreshed: false });
+  }
+  async function generateProps() {
+    const components = await collectSelectedComponents();
+    if (components.length === 0) {
+      const message = "Select a component to create a props table.";
+      figma.notify(message, { error: true });
+      figma.ui.postMessage({ type: "error", message });
+      return;
+    }
+    figma.ui.postMessage({
+      type: "progress",
+      message: `Reading ${components.length === 1 ? components[0].name : `${components.length} components`}`
+    });
+    const root = figma.createSection();
+    figma.currentPage.appendChild(root);
+    placeNewRoot(root);
+    try {
+      await buildPropsDocumentation(root, components);
+    } catch (error) {
+      root.remove();
+      throw error;
+    }
+    await finishRoot(root, "Props table generated");
+  }
   async function generate(payload) {
+    if (payload.outputMode === "props") {
+      await generateProps();
+      return;
+    }
     if (payload.variableIds.length === 0 && payload.textStyleIds.length === 0) {
       const message = payload.outputMode === "swatches" ? "Select at least one color." : "Select at least one variable or text style.";
       figma.notify(message, { error: true });
@@ -2572,22 +2956,18 @@
       root.remove();
       throw error;
     }
-    stampRoot(root);
-    const parent = root.parent;
-    if (parent && parent.type === "PAGE" && parent.id !== figma.currentPage.id) {
-      await figma.setCurrentPageAsync(parent);
-    }
-    figma.currentPage.selection = [root];
-    figma.viewport.scrollAndZoomIntoView([root]);
-    const swatches = payload.outputMode === "swatches";
-    figma.notify(swatches ? "Swatches generated" : "Documentation generated");
-    figma.ui.postMessage({ type: "done", refreshed: false });
+    await finishRoot(root, payload.outputMode === "swatches" ? "Swatches generated" : "Documentation generated");
     await sendCatalog();
+    await sendComponentSelection();
   }
+  figma.on("selectionchange", () => {
+    void sendComponentSelection();
+  });
   figma.ui.onmessage = async (message) => {
     try {
       if (message.type === "ui-ready") {
         await sendCatalog();
+        await sendComponentSelection();
         return;
       }
       if (message.type === "generate") {

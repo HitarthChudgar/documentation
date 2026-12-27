@@ -1,5 +1,7 @@
 import { collectCatalog } from './data/collect'
+import { collectSelectedComponents } from './data/components'
 import { buildDocumentation } from './generate/document'
+import { buildPropsDocumentation } from './generate/props'
 import { placeNewRoot, stampRoot } from './generate/refresh'
 import type { GenerateContext } from './generate/context'
 import type { Catalog, GenerateRequest, UiMessage } from './shared/types'
@@ -39,7 +41,57 @@ async function sendCatalog(): Promise<void> {
   figma.ui.postMessage({ type: 'catalog', catalog })
 }
 
+async function sendComponentSelection(): Promise<void> {
+  const components = await collectSelectedComponents()
+  figma.ui.postMessage({ type: 'component-selection', components })
+}
+
+async function finishRoot(root: SectionNode, message: string): Promise<void> {
+  stampRoot(root)
+  const parent = root.parent
+  if (parent && parent.type === 'PAGE' && parent.id !== figma.currentPage.id) {
+    await figma.setCurrentPageAsync(parent)
+  }
+  figma.currentPage.selection = [root]
+  figma.viewport.scrollAndZoomIntoView([root])
+  figma.notify(message)
+  figma.ui.postMessage({ type: 'done', refreshed: false })
+}
+
+async function generateProps(): Promise<void> {
+  const components = await collectSelectedComponents()
+  if (components.length === 0) {
+    const message = 'Select a component to create a props table.'
+    figma.notify(message, { error: true })
+    figma.ui.postMessage({ type: 'error', message })
+    return
+  }
+
+  figma.ui.postMessage({
+    type: 'progress',
+    message: `Reading ${components.length === 1 ? components[0].name : `${components.length} components`}`,
+  })
+
+  const root = figma.createSection()
+  figma.currentPage.appendChild(root)
+  placeNewRoot(root)
+
+  try {
+    await buildPropsDocumentation(root, components)
+  } catch (error) {
+    root.remove()
+    throw error
+  }
+
+  await finishRoot(root, 'Props table generated')
+}
+
 async function generate(payload: GenerateRequest): Promise<void> {
+  if (payload.outputMode === 'props') {
+    await generateProps()
+    return
+  }
+
   if (payload.variableIds.length === 0 && payload.textStyleIds.length === 0) {
     const message = payload.outputMode === 'swatches' ? 'Select at least one color.' : 'Select at least one variable or text style.'
     figma.notify(message, { error: true })
@@ -73,23 +125,20 @@ async function generate(payload: GenerateRequest): Promise<void> {
     throw error
   }
 
-  stampRoot(root)
-  const parent = root.parent
-  if (parent && parent.type === 'PAGE' && parent.id !== figma.currentPage.id) {
-    await figma.setCurrentPageAsync(parent)
-  }
-  figma.currentPage.selection = [root]
-  figma.viewport.scrollAndZoomIntoView([root])
-  const swatches = payload.outputMode === 'swatches'
-  figma.notify(swatches ? 'Swatches generated' : 'Documentation generated')
-  figma.ui.postMessage({ type: 'done', refreshed: false })
+  await finishRoot(root, payload.outputMode === 'swatches' ? 'Swatches generated' : 'Documentation generated')
   await sendCatalog()
+  await sendComponentSelection()
 }
+
+figma.on('selectionchange', () => {
+  void sendComponentSelection()
+})
 
 figma.ui.onmessage = async (message: UiMessage) => {
   try {
     if (message.type === 'ui-ready') {
       await sendCatalog()
+      await sendComponentSelection()
       return
     }
     if (message.type === 'generate') {

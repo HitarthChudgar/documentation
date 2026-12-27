@@ -3,6 +3,7 @@ import type {
   Catalog,
   CollectionInfo,
   ColorPreset,
+  ComponentPropsInfo,
   GenerateRequest,
   OutputMode,
   PluginMessage,
@@ -22,8 +23,11 @@ const clearButton = document.getElementById('clear') as HTMLButtonElement
 const expandToggleButton = document.getElementById('expand-toggle') as HTMLButtonElement
 const docsModeButton = document.getElementById('mode-docs') as HTMLButtonElement
 const swatchModeButton = document.getElementById('mode-swatches') as HTMLButtonElement
+const propsModeButton = document.getElementById('mode-props') as HTMLButtonElement
 const filters = document.getElementById('filters') as HTMLElement
 const swatchHint = document.getElementById('swatch-hint') as HTMLElement
+const searchWrap = document.querySelector('.search-wrap') as HTMLElement
+const sectionHead = document.querySelector('.section-head') as HTMLElement
 const filterButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.filter'))
 
 interface SelectionState {
@@ -38,11 +42,12 @@ let outputMode: OutputMode = 'documentation'
 let filter: 'all' | 'color' | 'float' | 'other' | 'styles' = 'all'
 let generating = false
 let focusedRowId: string | null = null
-const selections: Record<OutputMode, SelectionState> = {
+const selections: Record<'documentation' | 'swatches', SelectionState> = {
   documentation: { variables: new Set(), styles: new Set(), modes: new Map() },
   swatches: { variables: new Set(), styles: new Set(), modes: new Map() },
 }
-const visualizations = new Map<string, Visualization>()
+let selectedComponents: ComponentPropsInfo[] = []
+let floatVisualization: Visualization = 'number'
 const expanded = new Set<string>()
 let selectedPreset: ColorPreset | null = null
 const PRESET_OPTIONS: Array<{ id: ColorPreset; label: string }> = [
@@ -56,7 +61,7 @@ function post(message: unknown): void {
 }
 
 function selection(): SelectionState {
-  return selections[outputMode]
+  return selections[outputMode === 'swatches' ? 'swatches' : 'documentation']
 }
 
 function matches(text: string): boolean {
@@ -387,42 +392,31 @@ const VISUALIZATION_CHOICES: Array<[Visualization, string]> = [
   ['text', 'Text'],
 ]
 
-function visualizationValue(variableId: string): Visualization {
-  return visualizations.get(variableId) ?? 'number'
-}
+function visualizationRadio(value: Visualization, labelText: string): HTMLButtonElement {
+  const selected = floatVisualization === value
+  const option = document.createElement('button')
+  option.type = 'button'
+  option.className = 'viz-option'
+  option.disabled = generating
+  option.setAttribute('role', 'radio')
+  option.setAttribute('aria-checked', selected ? 'true' : 'false')
+  option.setAttribute('aria-label', labelText)
 
-function visualizationSelect(value: Visualization | 'mixed', onChange: (value: Visualization) => void): HTMLSelectElement {
-  const select = document.createElement('select')
-  select.disabled = generating
-  if (value === 'mixed') {
-    const mixed = document.createElement('option')
-    mixed.value = 'mixed'
-    mixed.textContent = 'Mixed'
-    mixed.disabled = true
-    select.appendChild(mixed)
-  }
-  for (const [choice, text] of VISUALIZATION_CHOICES) {
-    const option = document.createElement('option')
-    option.value = choice
-    option.textContent = text
-    select.appendChild(option)
-  }
-  select.value = value
-  select.addEventListener('change', () => {
-    if (select.value === 'mixed') return
-    onChange(select.value as Visualization)
-  })
-  return select
-}
+  const radio = document.createElement('span')
+  radio.className = 'preset-radio'
+  radio.setAttribute('aria-hidden', 'true')
 
-function optionRow(labelText: string, select: HTMLSelectElement): HTMLDivElement {
-  const line = document.createElement('div')
-  line.className = 'option-row'
   const label = document.createElement('span')
-  label.className = 'label'
+  label.className = 'viz-name'
   label.textContent = labelText
-  line.append(label, select)
-  return line
+
+  option.append(radio, label)
+  option.addEventListener('click', () => {
+    if (generating) return
+    floatVisualization = value
+    renderOptions()
+  })
+  return option
 }
 
 function presetPreview(id: ColorPreset): HTMLDivElement {
@@ -492,7 +486,7 @@ function presetCard(id: ColorPreset, labelText: string): HTMLButtonElement {
 }
 
 function renderOptions(): void {
-  if (!catalog || outputMode === 'swatches') {
+  if (!catalog || outputMode === 'swatches' || outputMode === 'props') {
     options.hidden = true
     options.replaceChildren()
     return
@@ -525,33 +519,18 @@ function renderOptions(): void {
   title.textContent = 'Float visualization'
   options.appendChild(title)
 
-  const shared = ambiguous.every((variable) => visualizationValue(variable.id) === visualizationValue(ambiguous[0].id))
-    ? visualizationValue(ambiguous[0].id)
-    : 'mixed'
-  options.appendChild(
-    optionRow(
-      'All',
-      visualizationSelect(shared, (value) => {
-        for (const variable of ambiguous) visualizations.set(variable.id, value)
-        renderOptions()
-      }),
-    ),
-  )
-
-  for (const variable of ambiguous) {
-    options.appendChild(
-      optionRow(
-        variable.name,
-        visualizationSelect(visualizationValue(variable.id), (value) => {
-          visualizations.set(variable.id, value)
-          renderOptions()
-        }),
-      ),
-    )
+  const group = document.createElement('div')
+  group.className = 'viz-grid'
+  group.setAttribute('role', 'radiogroup')
+  group.setAttribute('aria-label', 'Float visualization')
+  for (const [choice, text] of VISUALIZATION_CHOICES) {
+    group.appendChild(visualizationRadio(choice, text))
   }
+  options.appendChild(group)
 }
 
 function selectedCount(): number {
+  if (outputMode === 'props') return selectedComponents.length
   if (outputMode === 'swatches') {
     return catalog?.variables.filter((variable) => selection().variables.has(variable.id) && variable.resolvedType === 'COLOR').length ?? 0
   }
@@ -559,6 +538,10 @@ function selectedCount(): number {
 }
 
 function updateSelectionTitle(): void {
+  if (outputMode === 'props') {
+    selectionTitle.textContent = 'Component'
+    return
+  }
   if (outputMode === 'swatches') {
     selectionTitle.textContent = 'Colors'
     return
@@ -569,8 +552,10 @@ function updateSelectionTitle(): void {
 function actionLabel(): string {
   const total = selectedCount()
   if (generating) {
+    if (outputMode === 'props') return 'Generating props table…'
     return outputMode === 'swatches' ? 'Generating swatches…' : 'Generating documentation…'
   }
+  if (outputMode === 'props') return total === 0 ? 'Select a component' : total === 1 ? 'Generate props table' : `Generate ${total} tables`
   if (total === 0) return outputMode === 'swatches' ? 'Select colors' : 'Select tokens'
   if (outputMode === 'swatches') return `Generate ${total} swatches`
   return `Generate ${total} selected`
@@ -584,13 +569,17 @@ function setBusy(busy: boolean): void {
   searchInput.disabled = busy
   docsModeButton.disabled = busy
   swatchModeButton.disabled = busy
+  propsModeButton.disabled = busy
   for (const button of filterButtons) button.disabled = busy
   content.classList.toggle('busy', busy)
 }
 
 function updateFooter(): void {
   const total = selectedCount()
-  if (!generating) countLabel.textContent = `${total} selected`
+  if (!generating) {
+    countLabel.textContent =
+      outputMode === 'props' ? `${total} component${total === 1 ? '' : 's'}` : `${total} selected`
+  }
   generateButton.disabled = generating || total === 0
   if (generating) {
     generateButton.innerHTML = `<span class="spinner" aria-hidden="true"></span>${actionLabel()}`
@@ -660,6 +649,87 @@ function updateExpandToggle(): void {
   expandToggleButton.setAttribute('aria-pressed', collapse ? 'true' : 'false')
 }
 
+function splitValues(value: string): string[] {
+  const parts = value
+    .split(' | ')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+  return parts.length > 0 ? parts : ['—']
+}
+
+function appendBadges(parent: HTMLElement, values: string[]): void {
+  const wrap = document.createElement('span')
+  wrap.className = 'props-values'
+  values.forEach((value, index) => {
+    const badge = document.createElement('span')
+    badge.className = 'props-badge'
+    badge.textContent = value
+    badge.title = value
+    if (index === 0) {
+      wrap.appendChild(badge)
+      return
+    }
+    const pair = document.createElement('span')
+    pair.className = 'props-pair'
+    const sep = document.createElement('span')
+    sep.className = 'props-sep'
+    sep.textContent = '|'
+    pair.appendChild(sep)
+    pair.appendChild(badge)
+    wrap.appendChild(pair)
+  })
+  parent.appendChild(wrap)
+}
+
+function renderProps(): void {
+  content.replaceChildren()
+  if (selectedComponents.length === 0) {
+    const empty = document.createElement('p')
+    empty.className = 'empty'
+    empty.textContent = 'Select a component, component set, or instance on the canvas.'
+    content.appendChild(empty)
+    return
+  }
+
+  for (const component of selectedComponents) {
+    const block = document.createElement('section')
+    block.className = 'props-block'
+    const title = document.createElement('p')
+    title.className = 'props-title'
+    title.textContent = component.name
+    block.appendChild(title)
+
+    const table = document.createElement('div')
+    table.className = 'props-table'
+    const header = document.createElement('div')
+    header.className = 'props-row header'
+    header.innerHTML = '<span>Prop</span><span>Type</span><span>Default</span>'
+    table.appendChild(header)
+
+    if (component.props.length === 0) {
+      const empty = document.createElement('p')
+      empty.className = 'props-empty'
+      empty.textContent = 'No component properties'
+      table.appendChild(empty)
+    } else {
+      for (const prop of component.props) {
+        const row = document.createElement('div')
+        row.className = 'props-row'
+        const name = document.createElement('span')
+        name.className = 'props-name'
+        name.textContent = prop.name
+        name.title = prop.name
+        row.appendChild(name)
+        appendBadges(row, splitValues(prop.type))
+        appendBadges(row, splitValues(prop.defaultValue))
+        table.appendChild(row)
+      }
+    }
+    block.appendChild(table)
+    content.appendChild(block)
+  }
+}
+
 function render(): void {
   if (!catalog) return
   const scrollTop = content.scrollTop
@@ -667,13 +737,24 @@ function render(): void {
   content.replaceChildren()
   docsModeButton.setAttribute('aria-selected', outputMode === 'documentation' ? 'true' : 'false')
   swatchModeButton.setAttribute('aria-selected', outputMode === 'swatches' ? 'true' : 'false')
-  filters.hidden = outputMode === 'swatches'
+  propsModeButton.setAttribute('aria-selected', outputMode === 'props' ? 'true' : 'false')
+  filters.hidden = outputMode !== 'documentation'
   swatchHint.hidden = outputMode !== 'swatches'
+  searchWrap.hidden = outputMode === 'props'
+  sectionHead.hidden = outputMode === 'props'
   for (const button of filterButtons) {
     button.setAttribute('aria-selected', button.dataset.filter === filter ? 'true' : 'false')
   }
   updateSelectionTitle()
   updateExpandToggle()
+
+  if (outputMode === 'props') {
+    renderProps()
+    renderOptions()
+    updateFooter()
+    content.scrollTop = scrollTop
+    return
+  }
 
   if (catalog.collections.length === 0 && catalog.textStyles.length === 0) {
     const empty = document.createElement('p')
@@ -793,13 +874,22 @@ function currentRequest(): GenerateRequest {
       ? [...selection().variables].filter((id) => catalog?.variables.find((variable) => variable.id === id)?.resolvedType === 'COLOR')
       : [...selection().variables]
 
+  const visualizations: Record<string, Visualization> = {}
+  if (catalog && outputMode === 'documentation') {
+    for (const variable of catalog.variables) {
+      if (selection().variables.has(variable.id) && variable.inferredKind === 'ambiguous') {
+        visualizations[variable.id] = floatVisualization
+      }
+    }
+  }
+
   return {
     variableIds,
-    textStyleIds: outputMode === 'swatches' ? [] : [...selection().styles],
+    textStyleIds: outputMode === 'documentation' ? [...selection().styles] : [],
     modeIdsByCollection,
-    visualizations: Object.fromEntries(visualizations),
+    visualizations,
     outputMode,
-    presets: outputMode === 'swatches' || !selectedPreset ? [] : [selectedPreset],
+    presets: outputMode === 'documentation' && selectedPreset ? [selectedPreset] : [],
   }
 }
 
@@ -908,6 +998,12 @@ swatchModeButton.addEventListener('click', () => {
   render()
 })
 
+propsModeButton.addEventListener('click', () => {
+  if (generating) return
+  outputMode = 'props'
+  render()
+})
+
 for (const button of filterButtons) {
   button.addEventListener('click', () => {
     if (generating) return
@@ -925,6 +1021,12 @@ generateButton.addEventListener('click', () => {
 window.onmessage = (event: MessageEvent<{ pluginMessage?: PluginMessage }>) => {
   const message = event.data.pluginMessage
   if (!message) return
+
+  if (message.type === 'component-selection') {
+    selectedComponents = message.components
+    if (outputMode === 'props') render()
+    return
+  }
 
   if (message.type === 'catalog') {
     catalog = message.catalog

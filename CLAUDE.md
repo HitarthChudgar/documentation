@@ -41,13 +41,13 @@ No test script. After a build or watch rebuild, reload the plugin in Figma Deskt
 - Token list / inference: `src/data/collect.ts`, `src/data/infer.ts`, `src/data/hierarchy.ts`
 - Canvas output: `src/generate/document.ts` then the matching template
 - Shared contracts: `src/shared/types.ts`
-- Message flow: UI posts `ui-ready` / `generate` / `cancel`; plugin posts `catalog` / `progress` / `error` / `done`
+- Message flow: UI posts `ui-ready` / `generate` / `cancel`; plugin posts `catalog` / `component-selection` / `progress` / `error` / `done`
 
 ## Architecture
 
 - Catalog is local only: local collections, local variables, local text styles. Skip remote library tokens.
-- Two output modes: `documentation` (full spec sheet) and `swatches` (128×128 scale cards with placeholder descriptions). Swatches render the light mode only. Each mode keeps its own selection, including collection modes. Alpha swatches sit on a 10% checker image fill.
-- Ambiguous floats (`inferredKind: 'ambiguous'`) need a visualization picker in the UI. `All` applies one choice to every selected unknown float.
+- Three output modes: `documentation` (full spec sheet), `swatches` (128×128 scale cards with placeholder descriptions), and `props` (grid Prop / Type / Default table from the current canvas component selection). Props Type lists every available value as soft grey badges separated by `|`, such as variant options, `True | False`, or preferred instance-swap names. Default uses the same badge style. Swatches render the light mode only. Documentation and Swatches keep their own selection, including collection modes. Alpha swatches sit on a 10% checker image fill.
+- Ambiguous floats (`inferredKind: 'ambiguous'`) use one radio group in the UI. The choice applies to every selected unknown float. Number is selected by default.
 - Documentation presets (`text`, `background`, `border`) are optional radio cards with a lo-fi preview. Only one preset can be selected. Matching color tokens render rounded light/dark cards that hug their content; background tokens with `-hover` / `-secondary` siblings use the stacked state preview.
 - Collection mode pills sit under the collection row, hug their labels, wrap within the tree width, and align to the right.
 - Generate always creates a new stamped root section (`src/generate/refresh.ts`) and leaves earlier documentation in place. Repeating cards and rows are sibling `Item` frames inside that section so Figma can select matching layers. New roots are placed to the right of existing page content.

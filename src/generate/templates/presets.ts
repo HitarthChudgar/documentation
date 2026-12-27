@@ -40,6 +40,11 @@ function colorOf(info: VariableInfo, modeId: string): ColorValue {
   return info.valuesByMode[modeId]?.color ?? { r: 0.85, g: 0.85, b: 0.85, a: 1 }
 }
 
+function fillParent(node: FrameNode): void {
+  node.layoutSizingHorizontal = 'FILL'
+  node.layoutSizingVertical = 'FILL'
+}
+
 function isDarkMode(name: string, index: number, total: number): boolean {
   if (/dark|night/i.test(name)) return true
   if (/light|day/i.test(name)) return false
@@ -64,14 +69,16 @@ function borderBadgeLabel(name: string): string {
 }
 
 function splitDisplayName(name: string): { prefix: string; accent: string } {
-  const slash = name.lastIndexOf('/')
-  if (slash >= 0) return { prefix: name.slice(0, slash + 1), accent: name.slice(slash + 1) }
-  const hyphen = name.indexOf('-')
-  if (hyphen > 0) return { prefix: name.slice(0, hyphen + 1), accent: name.slice(hyphen + 1) }
-  return { prefix: '', accent: name }
+  const trimmed = name.replace(/[/.]$/, '')
+  const slash = trimmed.lastIndexOf('/')
+  if (slash >= 0) return { prefix: trimmed.slice(0, slash + 1), accent: trimmed.slice(slash + 1) }
+  const hyphen = trimmed.indexOf('-')
+  if (hyphen > 0) return { prefix: trimmed.slice(0, hyphen + 1), accent: trimmed.slice(hyphen + 1) }
+  return { prefix: '', accent: trimmed }
 }
 
-function displayName(info: VariableInfo, modeId: string): string {
+function displayName(info: VariableInfo, modeId: string, name = info.name): string {
+  if (name !== info.name) return name
   return info.valuesByMode[modeId]?.aliasName ?? info.name
 }
 
@@ -102,11 +109,11 @@ function applyBoundFill(
   if (variable) bindFill(node, variable, color)
 }
 
-async function createName(info: VariableInfo, modeId: string, theme: ModeTheme): Promise<FrameNode> {
+async function createName(info: VariableInfo, modeId: string, theme: ModeTheme, label?: string): Promise<FrameNode> {
   const name = createAutoFrame('Name', 'HORIZONTAL')
   name.itemSpacing = 0
   name.counterAxisAlignItems = 'CENTER'
-  const parts = splitDisplayName(displayName(info, modeId))
+  const parts = splitDisplayName(displayName(info, modeId, label))
   if (parts.prefix) {
     name.appendChild(
       await createText({
@@ -117,14 +124,16 @@ async function createName(info: VariableInfo, modeId: string, theme: ModeTheme):
       }),
     )
   }
-  name.appendChild(
-    await createText({
-      name: 'Leaf',
-      characters: parts.accent,
-      size: 12,
-      color: COLORS.space,
-    }),
-  )
+  if (parts.accent) {
+    name.appendChild(
+      await createText({
+        name: 'Leaf',
+        characters: parts.accent,
+        size: 12,
+        color: COLORS.space,
+      }),
+    )
+  }
   return name
 }
 
@@ -134,6 +143,7 @@ async function createChip(
   collectionInfo: CollectionInfo,
   modeId: string,
   theme: ModeTheme,
+  label?: string,
 ): Promise<FrameNode> {
   const collection = context.collections.get(info.collectionId)
   const chip = createAutoFrame('Chip', 'HORIZONTAL')
@@ -151,8 +161,8 @@ async function createChip(
   stretch(chip)
 
   chip.appendChild(createDroplet())
-  if (info.valuesByMode[modeId]?.aliasName) chip.appendChild(createDiamond())
-  chip.appendChild(await createName(info, modeId, theme))
+  if (!label && info.valuesByMode[modeId]?.aliasName) chip.appendChild(createDiamond())
+  chip.appendChild(await createName(info, modeId, theme, label))
 
   const swatch = figma.createFrame()
   swatch.name = 'Swatch'
@@ -256,21 +266,39 @@ async function createBackgroundPreview(
     return preview
   }
 
-  const sample = await createSampleBox(context, item.base, collection, modeId, true)
-  stretch(sample)
+  const previewHeight = Math.max(120, item.states.length * 40)
+  preview.itemSpacing = 0
+  preview.counterAxisAlignItems = 'MIN'
+  preview.resize(PREVIEW_MIN, previewHeight)
+  preview.primaryAxisSizingMode = 'FIXED'
+  preview.counterAxisSizingMode = 'FIXED'
+
+  const sampleColor = colorOf(item.base, modeId)
+  const sample = createAutoFrame('Sample', 'HORIZONTAL')
+  sample.primaryAxisAlignItems = 'CENTER'
+  sample.counterAxisAlignItems = 'CENTER'
+  if (collection) applyMode(sample, collection, modeId)
+  applyBoundFill(context, sample, item.base, modeId)
+  sample.appendChild(
+    await createText({
+      name: 'Label',
+      characters: 'Aa',
+      font: FONTS.medium,
+      size: 22,
+      color: contrastingInk(sampleColor),
+    }),
+  )
   preview.appendChild(sample)
+  fillParent(sample)
+
   const states = createAutoFrame('States', 'VERTICAL')
   states.itemSpacing = 0
-  states.minWidth = 120
-  stretch(states)
+  preview.appendChild(states)
+  fillParent(states)
   for (const state of item.states) {
     const row = createAutoFrame('State', 'HORIZONTAL')
+    row.primaryAxisAlignItems = 'CENTER'
     row.counterAxisAlignItems = 'CENTER'
-    row.paddingTop = 10
-    row.paddingBottom = 10
-    row.paddingLeft = 16
-    row.paddingRight = 16
-    stretch(row)
     if (collection) applyMode(row, collection, modeId)
     applyBoundFill(context, row, state.variable, modeId)
     row.appendChild(
@@ -282,8 +310,8 @@ async function createBackgroundPreview(
       }),
     )
     states.appendChild(row)
+    fillParent(row)
   }
-  preview.appendChild(states)
   return preview
 }
 
@@ -371,6 +399,7 @@ async function createModeColumn(
   total: number,
   buildPreview: (theme: ModeTheme) => Promise<SceneNode>,
   chipInfo: VariableInfo,
+  chipLabel?: string,
 ): Promise<FrameNode> {
   const collection = context.collections.get(collectionInfo.id)
   const theme = themeFor(mode.name, index, total)
@@ -394,8 +423,10 @@ async function createModeColumn(
       color: theme.muted,
     }),
   )
-  column.appendChild(await createChip(context, chipInfo, collectionInfo, mode.id, theme))
-  column.appendChild(await buildPreview(theme))
+  column.appendChild(await createChip(context, chipInfo, collectionInfo, mode.id, theme, chipLabel))
+  const preview = await buildPreview(theme)
+  column.appendChild(preview)
+  if ('layoutSizingHorizontal' in preview) preview.layoutSizingHorizontal = 'FILL'
   return column
 }
 
@@ -404,6 +435,7 @@ async function createPresetCard(
   collectionInfo: CollectionInfo,
   chipInfo: VariableInfo,
   buildPreview: (modeId: string, theme: ModeTheme) => Promise<SceneNode>,
+  chipLabel?: string,
 ): Promise<FrameNode> {
   const modes = selectedModes(context, collectionInfo)
   const card = createAutoFrame('Card', 'HORIZONTAL')
@@ -420,6 +452,7 @@ async function createPresetCard(
         modes.length,
         (theme) => buildPreview(mode.id, theme),
         chipInfo,
+        chipLabel,
       ),
     )
   }
@@ -441,8 +474,12 @@ export async function createBackgroundPresetCard(
   item: BackgroundPresetItem,
   collectionInfo: CollectionInfo,
 ): Promise<FrameNode> {
-  return createPresetCard(context, collectionInfo, item.base, (modeId) =>
-    createBackgroundPreview(context, item, collectionInfo, modeId),
+  return createPresetCard(
+    context,
+    collectionInfo,
+    item.base,
+    (modeId) => createBackgroundPreview(context, item, collectionInfo, modeId),
+    item.name,
   )
 }
 

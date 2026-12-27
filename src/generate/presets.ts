@@ -6,12 +6,12 @@ const BACKGROUND_NAME = /(^|[/.])(bg|background|surface|fill)([/.]|$)|(^|[-_/])(
 const BORDER_NAME = /(^|[/.])(border|stroke|outline|divider)([/.]|$)|(^|[-_/])(border|stroke|outline|divider)([-_/]|$)/i
 const STATE_LEAF = /^(.*?)[-_/](hover|press|pressed|active|focus|selected|disabled|secondary|tertiary)$/i
 const STATE_PATH = /^(hover|press|pressed|active|focus|selected|disabled|secondary|tertiary)$/i
-const INTERACTIVE_STATE = /^(hover|press|pressed|active|focus|selected|disabled)$/i
 const STATE_ORDER = ['hover', 'press', 'pressed', 'active', 'focus', 'selected', 'disabled', 'secondary', 'tertiary']
 
 export interface BackgroundPresetItem {
   base: VariableInfo
   states: Array<{ label: string; variable: VariableInfo }>
+  name?: string
 }
 
 function hasScope(scopes: string[], scope: string): boolean {
@@ -58,13 +58,24 @@ function pathPrefix(name: string): string {
   return ''
 }
 
+function parentPath(name: string): string {
+  return pathPrefix(name).replace(/[/.]$/, '')
+}
+
+function normalizeName(name: string): string {
+  return name.replace(/^[/.]+/, '')
+}
+
+function namesMatch(left: string, right: string): boolean {
+  return left === right || normalizeName(left) === normalizeName(right)
+}
+
 export function backgroundStateOf(name: string): { baseName: string; label: string } | null {
-  const parts = name.split(/[/.]/).filter(Boolean)
-  const leaf = parts[parts.length - 1] ?? name
-  if (parts.length > 1 && STATE_PATH.test(leaf)) {
-    const separator = name.includes('/') ? '/' : '.'
+  const leaf = leafName(name)
+  const parent = parentPath(name)
+  if (parent && STATE_PATH.test(leaf)) {
     return {
-      baseName: parts.slice(0, -1).join(separator),
+      baseName: parent,
       label: `-${leaf.toLowerCase()}`,
     }
   }
@@ -77,29 +88,50 @@ export function backgroundStateOf(name: string): { baseName: string; label: stri
   }
 }
 
+function defaultGroupOf(name: string): string | null {
+  const leaf = leafName(name)
+  const parent = parentPath(name)
+  if (parent && /^default$/i.test(leaf)) return parent
+  return null
+}
+
+function findBase(variables: VariableInfo[], group: string): VariableInfo | undefined {
+  return (
+    variables.find((variable) => namesMatch(variable.name, group)) ??
+    variables.find((variable) => defaultGroupOf(variable.name) !== null && namesMatch(defaultGroupOf(variable.name) ?? '', group))
+  )
+}
+
 export function groupBackgroundPresets(variables: VariableInfo[]): BackgroundPresetItem[] {
-  const byName = new Map(variables.map((variable) => [variable.name, variable]))
   const consumed = new Set<string>()
   const grouped: BackgroundPresetItem[] = []
-
   const sorted = [...variables].sort((left, right) => compareLabels(left.name, right.name))
+
   for (const variable of sorted) {
     if (consumed.has(variable.id)) continue
+
     const state = backgroundStateOf(variable.name)
-    if (state && byName.has(state.baseName)) continue
+    if (state && findBase(sorted, state.baseName)) continue
+
+    const defaultGroup = defaultGroupOf(variable.name)
+    const group = defaultGroup ?? variable.name
+    const base = defaultGroup ? variable : (findBase(sorted, variable.name) ?? variable)
+    if (consumed.has(base.id)) continue
 
     const states = sorted
       .map((candidate) => {
         const info = backgroundStateOf(candidate.name)
-        if (!info || info.baseName !== variable.name) return null
+        if (!info) return null
+        if (!namesMatch(info.baseName, group) && !namesMatch(info.baseName, base.name)) return null
         return { label: info.label, variable: candidate }
       })
       .filter((entry): entry is { label: string; variable: VariableInfo } => entry !== null)
 
     for (const stateItem of states) consumed.add(stateItem.variable.id)
-    consumed.add(variable.id)
+    consumed.add(base.id)
+    if (defaultGroup) consumed.add(variable.id)
     grouped.push({
-      base: variable,
+      base,
       states: states.sort((left, right) => stateRank(left.label) - stateRank(right.label)),
     })
   }
@@ -113,12 +145,42 @@ function stateRank(label: string): number {
   return index === -1 ? STATE_ORDER.length : index
 }
 
-function isInteractiveState(label: string): boolean {
-  return INTERACTIVE_STATE.test(label.replace(/^-/, ''))
+function interactiveGroupKey(name: string): string {
+  return parentPath(name) || name
+}
+
+function interactiveBase(items: VariableInfo[]): VariableInfo {
+  const base = items.find((variable) => /^default$/i.test(leafName(variable.name))) ?? items[0]
+  if (!base) throw new Error('Interactive group is empty')
+  return base
 }
 
 export function groupInteractivePresets(variables: VariableInfo[]): BackgroundPresetItem[] {
-  return groupBackgroundPresets(variables).filter((item) => item.states.some((state) => isInteractiveState(state.label)))
+  const groups = new Map<string, VariableInfo[]>()
+  const colors = variables
+    .filter((variable) => variable.resolvedType === 'COLOR')
+    .sort((left, right) => compareLabels(left.name, right.name))
+
+  for (const variable of colors) {
+    const key = interactiveGroupKey(variable.name)
+    const items = groups.get(key) ?? []
+    items.push(variable)
+    groups.set(key, items)
+  }
+
+  return [...groups.entries()]
+    .sort((left, right) => compareLabels(left[0], right[0]))
+    .map(([name, items]) => {
+      const sorted = [...items].sort((left, right) => compareLabels(leafName(left.name), leafName(right.name)))
+      return {
+        base: interactiveBase(sorted),
+        name,
+        states: sorted.map((variable) => ({
+          label: leafName(variable.name),
+          variable,
+        })),
+      }
+    })
 }
 
 export function enabledPresets(presets: ColorPreset[] | undefined): Set<ColorPreset> {

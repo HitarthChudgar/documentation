@@ -13,7 +13,7 @@ The built plugin files are already here, so you can import it as-is.
 3. Run **Design System Documentation**.
 4. Pick **Documentation**, **Swatches**, or **Props**. For Props, select a component on the canvas, then click **Generate**.
 
-The plugin makes a section on the current page and zooms to it. Each generate adds a new section and leaves earlier ones in place. Repeating cards and rows sit as sibling frames so you can select matching layers and edit them together. Documentation and Swatches keep separate selections. Collections start collapsed. If a float’s purpose cannot be inferred, the plugin asks how to show every unknown float at once, with Number selected by default. Documentation can also pick one Text, Background, Border, or Interactive preset, which draws rounded light and dark preview cards for matching color tokens. Interactive stacks hover, press, and similar states beside the base color.
+The plugin makes a section on the current page and zooms to it. Each generate adds a new section and leaves earlier ones in place. Repeating cards and rows sit as sibling frames so you can select matching layers and edit them together. Documentation and Swatches keep separate selections. Collections start collapsed. If a float’s purpose cannot be inferred, the plugin asks how to show every unknown float at once, with Number selected by default. Documentation can also pick one Text, Background, Border, or Interactive preset, which draws rounded light and dark preview cards for matching color tokens. Interactive groups selected colors by their token path and stacks every selected sibling, including default.
 
 Only local collections, local variables, and local text styles show up in the list.
 

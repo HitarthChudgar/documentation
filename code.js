@@ -810,7 +810,6 @@
   var BORDER_NAME = /(^|[/.])(border|stroke|outline|divider)([/.]|$)|(^|[-_/])(border|stroke|outline|divider)([-_/]|$)/i;
   var STATE_LEAF = /^(.*?)[-_/](hover|press|pressed|active|focus|selected|disabled|secondary|tertiary)$/i;
   var STATE_PATH = /^(hover|press|pressed|active|focus|selected|disabled|secondary|tertiary)$/i;
-  var INTERACTIVE_STATE = /^(hover|press|pressed|active|focus|selected|disabled)$/i;
   var STATE_ORDER = ["hover", "press", "pressed", "active", "focus", "selected", "disabled", "secondary", "tertiary"];
   function hasScope2(scopes, scope) {
     return scopes.includes(scope);
@@ -844,13 +843,21 @@
     if (name.endsWith(leaf)) return name.slice(0, name.length - leaf.length);
     return "";
   }
+  function parentPath(name) {
+    return pathPrefix(name).replace(/[/.]$/, "");
+  }
+  function normalizeName(name) {
+    return name.replace(/^[/.]+/, "");
+  }
+  function namesMatch(left, right) {
+    return left === right || normalizeName(left) === normalizeName(right);
+  }
   function backgroundStateOf(name) {
-    const parts = name.split(/[/.]/).filter(Boolean);
-    const leaf = parts[parts.length - 1] ?? name;
-    if (parts.length > 1 && STATE_PATH.test(leaf)) {
-      const separator = name.includes("/") ? "/" : ".";
+    const leaf = leafName(name);
+    const parent = parentPath(name);
+    if (parent && STATE_PATH.test(leaf)) {
       return {
-        baseName: parts.slice(0, -1).join(separator),
+        baseName: parent,
         label: `-${leaf.toLowerCase()}`
       };
     }
@@ -861,24 +868,38 @@
       label: `-${match[2].toLowerCase()}`
     };
   }
+  function defaultGroupOf(name) {
+    const leaf = leafName(name);
+    const parent = parentPath(name);
+    if (parent && /^default$/i.test(leaf)) return parent;
+    return null;
+  }
+  function findBase(variables, group) {
+    return variables.find((variable) => namesMatch(variable.name, group)) ?? variables.find((variable) => defaultGroupOf(variable.name) !== null && namesMatch(defaultGroupOf(variable.name) ?? "", group));
+  }
   function groupBackgroundPresets(variables) {
-    const byName = new Map(variables.map((variable) => [variable.name, variable]));
     const consumed = /* @__PURE__ */ new Set();
     const grouped = [];
     const sorted = [...variables].sort((left, right) => compareLabels(left.name, right.name));
     for (const variable of sorted) {
       if (consumed.has(variable.id)) continue;
       const state = backgroundStateOf(variable.name);
-      if (state && byName.has(state.baseName)) continue;
+      if (state && findBase(sorted, state.baseName)) continue;
+      const defaultGroup = defaultGroupOf(variable.name);
+      const group = defaultGroup ?? variable.name;
+      const base = defaultGroup ? variable : findBase(sorted, variable.name) ?? variable;
+      if (consumed.has(base.id)) continue;
       const states = sorted.map((candidate) => {
         const info = backgroundStateOf(candidate.name);
-        if (!info || info.baseName !== variable.name) return null;
+        if (!info) return null;
+        if (!namesMatch(info.baseName, group) && !namesMatch(info.baseName, base.name)) return null;
         return { label: info.label, variable: candidate };
       }).filter((entry) => entry !== null);
       for (const stateItem of states) consumed.add(stateItem.variable.id);
-      consumed.add(variable.id);
+      consumed.add(base.id);
+      if (defaultGroup) consumed.add(variable.id);
       grouped.push({
-        base: variable,
+        base,
         states: states.sort((left, right) => stateRank(left.label) - stateRank(right.label))
       });
     }
@@ -889,11 +910,34 @@
     const index = STATE_ORDER.indexOf(name);
     return index === -1 ? STATE_ORDER.length : index;
   }
-  function isInteractiveState(label) {
-    return INTERACTIVE_STATE.test(label.replace(/^-/, ""));
+  function interactiveGroupKey(name) {
+    return parentPath(name) || name;
+  }
+  function interactiveBase(items) {
+    const base = items.find((variable) => /^default$/i.test(leafName(variable.name))) ?? items[0];
+    if (!base) throw new Error("Interactive group is empty");
+    return base;
   }
   function groupInteractivePresets(variables) {
-    return groupBackgroundPresets(variables).filter((item) => item.states.some((state) => isInteractiveState(state.label)));
+    const groups = /* @__PURE__ */ new Map();
+    const colors = variables.filter((variable) => variable.resolvedType === "COLOR").sort((left, right) => compareLabels(left.name, right.name));
+    for (const variable of colors) {
+      const key = interactiveGroupKey(variable.name);
+      const items = groups.get(key) ?? [];
+      items.push(variable);
+      groups.set(key, items);
+    }
+    return [...groups.entries()].sort((left, right) => compareLabels(left[0], right[0])).map(([name, items]) => {
+      const sorted = [...items].sort((left, right) => compareLabels(leafName(left.name), leafName(right.name)));
+      return {
+        base: interactiveBase(sorted),
+        name,
+        states: sorted.map((variable) => ({
+          label: leafName(variable.name),
+          variable
+        }))
+      };
+    });
   }
   function enabledPresets(presets) {
     return new Set(presets ?? []);
@@ -1001,6 +1045,10 @@
   function colorOf2(info, modeId) {
     return info.valuesByMode[modeId]?.color ?? { r: 0.85, g: 0.85, b: 0.85, a: 1 };
   }
+  function fillParent(node) {
+    node.layoutSizingHorizontal = "FILL";
+    node.layoutSizingVertical = "FILL";
+  }
   function isDarkMode(name, index, total) {
     if (/dark|night/i.test(name)) return true;
     if (/light|day/i.test(name)) return false;
@@ -1016,13 +1064,15 @@
     return leaf.split(/[-_]+/).filter(Boolean).map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
   }
   function splitDisplayName(name) {
-    const slash = name.lastIndexOf("/");
-    if (slash >= 0) return { prefix: name.slice(0, slash + 1), accent: name.slice(slash + 1) };
-    const hyphen = name.indexOf("-");
-    if (hyphen > 0) return { prefix: name.slice(0, hyphen + 1), accent: name.slice(hyphen + 1) };
-    return { prefix: "", accent: name };
+    const trimmed = name.replace(/[/.]$/, "");
+    const slash = trimmed.lastIndexOf("/");
+    if (slash >= 0) return { prefix: trimmed.slice(0, slash + 1), accent: trimmed.slice(slash + 1) };
+    const hyphen = trimmed.indexOf("-");
+    if (hyphen > 0) return { prefix: trimmed.slice(0, hyphen + 1), accent: trimmed.slice(hyphen + 1) };
+    return { prefix: "", accent: trimmed };
   }
-  function displayName2(info, modeId) {
+  function displayName2(info, modeId, name = info.name) {
+    if (name !== info.name) return name;
     return info.valuesByMode[modeId]?.aliasName ?? info.name;
   }
   function createDiamond() {
@@ -1045,11 +1095,11 @@
     setFill(node, color);
     if (variable) bindFill(node, variable, color);
   }
-  async function createName(info, modeId, theme) {
+  async function createName(info, modeId, theme, label) {
     const name = createAutoFrame("Name", "HORIZONTAL");
     name.itemSpacing = 0;
     name.counterAxisAlignItems = "CENTER";
-    const parts = splitDisplayName(displayName2(info, modeId));
+    const parts = splitDisplayName(displayName2(info, modeId, label));
     if (parts.prefix) {
       name.appendChild(
         await createText({
@@ -1060,17 +1110,19 @@
         })
       );
     }
-    name.appendChild(
-      await createText({
-        name: "Leaf",
-        characters: parts.accent,
-        size: 12,
-        color: COLORS.space
-      })
-    );
+    if (parts.accent) {
+      name.appendChild(
+        await createText({
+          name: "Leaf",
+          characters: parts.accent,
+          size: 12,
+          color: COLORS.space
+        })
+      );
+    }
     return name;
   }
-  async function createChip(context, info, collectionInfo, modeId, theme) {
+  async function createChip(context, info, collectionInfo, modeId, theme, label) {
     const collection = context.collections.get(info.collectionId);
     const chip = createAutoFrame("Chip", "HORIZONTAL");
     chip.itemSpacing = 8;
@@ -1086,8 +1138,8 @@
     chip.strokeAlign = "INSIDE";
     stretch(chip);
     chip.appendChild(createDroplet());
-    if (info.valuesByMode[modeId]?.aliasName) chip.appendChild(createDiamond());
-    chip.appendChild(await createName(info, modeId, theme));
+    if (!label && info.valuesByMode[modeId]?.aliasName) chip.appendChild(createDiamond());
+    chip.appendChild(await createName(info, modeId, theme, label));
     const swatch = figma.createFrame();
     swatch.name = "Swatch";
     swatch.resize(SWATCH_SIZE, SWATCH_SIZE);
@@ -1169,21 +1221,37 @@
       preview.appendChild(await createSampleBox(context, item.base, collection, modeId, false));
       return preview;
     }
-    const sample = await createSampleBox(context, item.base, collection, modeId, true);
-    stretch(sample);
+    const previewHeight = Math.max(120, item.states.length * 40);
+    preview.itemSpacing = 0;
+    preview.counterAxisAlignItems = "MIN";
+    preview.resize(PREVIEW_MIN, previewHeight);
+    preview.primaryAxisSizingMode = "FIXED";
+    preview.counterAxisSizingMode = "FIXED";
+    const sampleColor = colorOf2(item.base, modeId);
+    const sample = createAutoFrame("Sample", "HORIZONTAL");
+    sample.primaryAxisAlignItems = "CENTER";
+    sample.counterAxisAlignItems = "CENTER";
+    if (collection) applyMode(sample, collection, modeId);
+    applyBoundFill(context, sample, item.base, modeId);
+    sample.appendChild(
+      await createText({
+        name: "Label",
+        characters: "Aa",
+        font: FONTS.medium,
+        size: 22,
+        color: contrastingInk(sampleColor)
+      })
+    );
     preview.appendChild(sample);
+    fillParent(sample);
     const states = createAutoFrame("States", "VERTICAL");
     states.itemSpacing = 0;
-    states.minWidth = 120;
-    stretch(states);
+    preview.appendChild(states);
+    fillParent(states);
     for (const state of item.states) {
       const row = createAutoFrame("State", "HORIZONTAL");
+      row.primaryAxisAlignItems = "CENTER";
       row.counterAxisAlignItems = "CENTER";
-      row.paddingTop = 10;
-      row.paddingBottom = 10;
-      row.paddingLeft = 16;
-      row.paddingRight = 16;
-      stretch(row);
       if (collection) applyMode(row, collection, modeId);
       applyBoundFill(context, row, state.variable, modeId);
       row.appendChild(
@@ -1195,8 +1263,8 @@
         })
       );
       states.appendChild(row);
+      fillParent(row);
     }
-    preview.appendChild(states);
     return preview;
   }
   async function createBorderPreview(context, info, collectionInfo, modeId, theme) {
@@ -1264,7 +1332,7 @@
     badge.x = Math.max(0, (lineWidth - badge.width) / 2);
     return preview;
   }
-  async function createModeColumn(context, collectionInfo, mode, index, total, buildPreview, chipInfo) {
+  async function createModeColumn(context, collectionInfo, mode, index, total, buildPreview, chipInfo, chipLabel) {
     const collection = context.collections.get(collectionInfo.id);
     const theme = themeFor(mode.name, index, total);
     const column = createAutoFrame("Mode", "VERTICAL");
@@ -1286,11 +1354,13 @@
         color: theme.muted
       })
     );
-    column.appendChild(await createChip(context, chipInfo, collectionInfo, mode.id, theme));
-    column.appendChild(await buildPreview(theme));
+    column.appendChild(await createChip(context, chipInfo, collectionInfo, mode.id, theme, chipLabel));
+    const preview = await buildPreview(theme);
+    column.appendChild(preview);
+    if ("layoutSizingHorizontal" in preview) preview.layoutSizingHorizontal = "FILL";
     return column;
   }
-  async function createPresetCard(context, collectionInfo, chipInfo, buildPreview) {
+  async function createPresetCard(context, collectionInfo, chipInfo, buildPreview, chipLabel) {
     const modes = selectedModes(context, collectionInfo);
     const card = createAutoFrame("Card", "HORIZONTAL");
     card.itemSpacing = COLUMN_GAP;
@@ -1304,7 +1374,8 @@
           index,
           modes.length,
           (theme) => buildPreview(mode.id, theme),
-          chipInfo
+          chipInfo,
+          chipLabel
         )
       );
     }
@@ -1323,7 +1394,8 @@
       context,
       collectionInfo,
       item.base,
-      (modeId) => createBackgroundPreview(context, item, collectionInfo, modeId)
+      (modeId) => createBackgroundPreview(context, item, collectionInfo, modeId),
+      item.name
     );
   }
   async function createBorderPresetCard(context, info, collectionInfo) {
